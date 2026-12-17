@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ícone: "reator arc" do Homem de Ferro, desenhado com círculos -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- brilho -->
+    <path
+        android:fillColor="#3300E5FF"
+        android:pathData="M22,54 a32,32 0 1,0 64,0 a32,32 0 1,0 -64,0" />
+    <!-- anel externo -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF00E5FF"
+        android:strokeWidth="3"
+        android:pathData="M28,54 a26,26 0 1,0 52,0 a26,26 0 1,0 -52,0" />
+    <!-- segmentos -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF7FEFFF"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M72.02,61.46 L75.71,62.99 M61.46,72.02 L62.99,75.71 M46.54,72.02 L45.01,75.71 M35.98,61.46 L32.29,62.99 M35.98,46.54 L32.29,45.01 M46.54,35.98 L45.01,32.29 M61.46,35.98 L62.99,32.29 M72.02,46.54 L75.71,45.01" />
+    <!-- anel interno -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF80F0FF"
+        android:strokeWidth="2"
+        android:pathData="M38,54 a16,16 0 1,0 32,0 a16,16 0 1,0 -32,0" />
+    <!-- núcleo -->
+    <path
+        android:fillColor="#FFE0FFFF"
+        android:pathData="M46,54 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0" />
+</vector>

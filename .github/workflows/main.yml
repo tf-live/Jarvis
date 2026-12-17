@@ -1,0 +1,96 @@
+name: Gerar APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      # Chave fixa de assinatura: criada só no primeiro build e guardada no repositório.
+      # Assim cada versão nova instala por cima da anterior, sem perder os ajustes.
+      - name: Criar chave de assinatura (só na primeira vez)
+        shell: bash
+        run: |
+          if [ ! -f app/jarvis.keystore.b64 ]; then
+            keytool -genkeypair -keystore app/jarvis.keystore -storetype PKCS12 -alias jarvis \
+              -keyalg RSA -keysize 2048 -validity 12000 -storepass jarvis123 -keypass jarvis123 \
+              -dname "CN=Jarvis, O=TF Eventos, C=BR"
+            base64 -w 76 app/jarvis.keystore > app/jarvis.keystore.b64
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add app/jarvis.keystore.b64
+            git commit -m "Chave de assinatura fixa do Jarvis (criada automaticamente)"
+            git pull --rebase origin main || true
+            git push origin HEAD:main || echo "Aviso: nao consegui guardar a chave no repositorio."
+          else
+            echo "Chave de assinatura já existe."
+          fi
+
+      - name: Compilar o Jarvis
+        shell: bash
+        run: gradle :app:assembleRelease --stacktrace 2>&1 | tee build.log
+
+      - name: Preparar o APK
+        shell: bash
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/release/*.apk out/Jarvis.apk
+          ls -la out
+
+      - name: Guardar APK (artefato)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-apk
+          path: out/Jarvis.apk
+
+      - name: Publicar em Releases (para baixar pelo celular)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Jarvis - build ${{ github.run_number }}
+          body: "Jarvis versão 1.0.${{ github.run_number }}. Baixe o Jarvis.apk abaixo e instale por cima da versão anterior."
+          files: out/Jarvis.apk
+
+      - name: Registrar erro em issue (para correção)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          touch build.log
+          {
+            echo "Build ${{ github.run_number }} (commit ${{ github.sha }})."
+            echo
+            echo "### Erros"
+            echo '```'
+            grep -nE "^e: |error:|ERROR|What went wrong|Could not|Unresolved|FAILED|Execution failed|Caused by" build.log | cut -c1-400 | head -80 || true
+            echo '```'
+            echo
+            echo "### O que deu errado"
+            echo '```'
+            grep -A8 "What went wrong" build.log | cut -c1-300 | head -40 || true
+            echo '```'
+            echo
+            echo "### Final do log"
+            echo '```'
+            tail -50 build.log | cut -c1-300 || true
+            echo '```'
+          } > issue.md
+          gh issue create --title "Falha no build ${{ github.run_number }}" --body-file issue.md

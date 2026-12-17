@@ -1,0 +1,12 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+*.log
+issue.md
+out/
+# a chave é montada a partir do .b64 durante o build
+app/jarvis.keystore

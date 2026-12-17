@@ -1,0 +1,445 @@
+package br.com.tfeventos.jarvis
+
+import android.app.SearchManager
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.net.Uri
+import android.os.BatteryManager
+import android.provider.AlarmClock
+import android.provider.MediaStore
+import android.view.KeyEvent
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.Normalizer
+
+/** Resultado de uma ação no celular. leftApp = o Jarvis saiu da tela (abriu outro app). */
+data class ToolResult(val text: String, val leftApp: Boolean = false)
+
+/** As "mãos" do Jarvis: tudo o que ele consegue fazer no celular. */
+class PhoneTools(private val context: Context) {
+
+    private class ToolDef(
+        val name: String,
+        val description: String,
+        val params: JSONObject,
+        val required: List<String>
+    )
+
+    private fun prop(type: String, description: String): JSONObject =
+        JSONObject().put("type", type).put("description", description)
+
+    private fun enumProp(description: String, values: List<String>): JSONObject =
+        prop("string", description).put("enum", JSONArray(values))
+
+    private val defs: List<ToolDef> = listOf(
+        ToolDef(
+            "open_app",
+            "Abre um aplicativo instalado no celular pelo nome. Exemplos: Spotify, WhatsApp, YouTube, Instagram, Câmera, Configurações.",
+            JSONObject().put("name", prop("string", "Nome do aplicativo, como o usuário falou.")),
+            listOf("name")
+        ),
+        ToolDef(
+            "go_home",
+            "Volta para a tela inicial do celular. Use quando pedirem para fechar ou sair de um app, porque o Android não deixa um app fechar outro.",
+            JSONObject(),
+            emptyList()
+        ),
+        ToolDef(
+            "media_control",
+            "Controla o que está tocando em qualquer app de música ou vídeo (Spotify, YouTube Music, Deezer...).",
+            JSONObject().put(
+                "action",
+                enumProp(
+                    "play = tocar/continuar, pause = pausar, toggle = alternar tocar/pausar, next = próxima música, previous = música anterior, restart = recomeçar a música atual, stop = parar.",
+                    listOf("play", "pause", "toggle", "next", "previous", "restart", "stop")
+                )
+            ),
+            listOf("action")
+        ),
+        ToolDef(
+            "play_music",
+            "Pede para um app de música tocar algo específico: música, artista, álbum, gênero ou playlist.",
+            JSONObject()
+                .put("query", prop("string", "O que tocar. Ex.: 'Back in Black AC/DC' ou 'playlist Rock Clássico'."))
+                .put("app", enumProp("App de música. Padrão: spotify.", listOf("spotify", "youtube_music", "deezer"))),
+            listOf("query")
+        ),
+        ToolDef(
+            "set_volume",
+            "Ajusta o volume de mídia do celular (música e vídeos).",
+            JSONObject()
+                .put(
+                    "action",
+                    enumProp(
+                        "up = aumentar, down = diminuir, set = definir um nível, max = máximo, mute = silenciar, unmute = tirar do silencioso.",
+                        listOf("up", "down", "set", "max", "mute", "unmute")
+                    )
+                )
+                .put("level", prop("integer", "Nível de 0 a 10. Só para action = set.")),
+            listOf("action")
+        ),
+        ToolDef(
+            "flashlight",
+            "Liga ou desliga a lanterna do celular.",
+            JSONObject().put("on", prop("boolean", "true para ligar, false para desligar.")),
+            listOf("on")
+        ),
+        ToolDef(
+            "set_timer",
+            "Cria um timer (contagem regressiva) no app de relógio.",
+            JSONObject()
+                .put("seconds", prop("integer", "Duração em segundos, de 1 a 86400."))
+                .put("label", prop("string", "Nome do timer (opcional).")),
+            listOf("seconds")
+        ),
+        ToolDef(
+            "set_alarm",
+            "Cria um alarme no app de relógio.",
+            JSONObject()
+                .put("hour", prop("integer", "Hora, de 0 a 23."))
+                .put("minute", prop("integer", "Minutos, de 0 a 59."))
+                .put("label", prop("string", "Nome do alarme (opcional).")),
+            listOf("hour", "minute")
+        ),
+        ToolDef(
+            "web_search",
+            "Abre uma pesquisa do Google no navegador. Use só quando o usuário pedir para pesquisar ou mostrar algo na internet.",
+            JSONObject().put("query", prop("string", "O que pesquisar.")),
+            listOf("query")
+        ),
+        ToolDef(
+            "device_status",
+            "Informa a carga da bateria do celular e se está carregando.",
+            JSONObject(),
+            emptyList()
+        )
+    )
+
+    private fun schema(def: ToolDef): JSONObject {
+        val s = JSONObject()
+            .put("type", "object")
+            .put("properties", JSONObject(def.params.toString()))
+        if (def.required.isNotEmpty()) s.put("required", JSONArray(def.required))
+        return s
+    }
+
+    /** Ferramentas no formato do Claude. */
+    fun claudeTools(): JSONArray {
+        val arr = JSONArray()
+        for (d in defs) {
+            arr.put(
+                JSONObject()
+                    .put("name", d.name)
+                    .put("description", d.description)
+                    .put("input_schema", schema(d))
+            )
+        }
+        return arr
+    }
+
+    /** Ferramentas no formato do Gemini. */
+    fun geminiDeclarations(): JSONArray {
+        val arr = JSONArray()
+        for (d in defs) {
+            val o = JSONObject().put("name", d.name).put("description", d.description)
+            if (d.params.length() > 0) o.put("parameters", schema(d))
+            arr.put(o)
+        }
+        return arr
+    }
+
+    private fun JSONObject.text(key: String): String = if (isNull(key)) "" else optString(key, "")
+
+    /** Executa uma ferramenta pedida pela IA. Rode na thread principal. */
+    suspend fun execute(name: String, args: JSONObject): ToolResult {
+        return try {
+            when (name) {
+                "open_app" -> openApp(args.text("name"))
+                "go_home" -> goHome()
+                "media_control" -> mediaControl(args.text("action"))
+                "play_music" -> playMusic(args.text("query"), args.text("app"))
+                "set_volume" -> setVolume(args.text("action"), args.optInt("level", -1))
+                "flashlight" -> flashlight(args.optBoolean("on", true))
+                "set_timer" -> setTimer(args.optInt("seconds", 0), args.text("label"))
+                "set_alarm" -> setAlarm(args.optInt("hour", -1), args.optInt("minute", 0), args.text("label"))
+                "web_search" -> webSearch(args.text("query"))
+                "device_status" -> deviceStatus()
+                else -> ToolResult("Ferramenta desconhecida: $name")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ToolResult("Erro ao executar $name: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    // ---------- Abrir apps ----------
+
+    private class AppEntry(val label: String, val pkg: String, val norm: String)
+
+    private val aliases = mapOf(
+        "zap" to "whatsapp",
+        "zapzap" to "whatsapp",
+        "zap zap" to "whatsapp",
+        "wpp" to "whatsapp",
+        "insta" to "instagram",
+        "face" to "facebook",
+        "yt" to "youtube",
+        "config" to "configuracoes",
+        "ajustes" to "configuracoes",
+        "configuracao" to "configuracoes",
+        "mapa" to "maps",
+        "mapas" to "maps"
+    )
+
+    private fun normalize(s: String): String {
+        val noAccents = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+        return noAccents.replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun launchableApps(): List<AppEntry> {
+        val pm = context.packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return pm.queryIntentActivities(intent, 0)
+            .map {
+                val label = it.loadLabel(pm).toString()
+                AppEntry(label, it.activityInfo.packageName, normalize(label))
+            }
+            .filter { it.pkg != context.packageName }
+            .distinctBy { it.pkg }
+    }
+
+    private fun score(app: String, q: String): Int = when {
+        app.isEmpty() -> 0
+        app == q -> 100
+        q.length >= 2 && app.startsWith(q) -> 85
+        app.length >= 3 && q.startsWith(app) -> 80
+        q.length >= 3 && app.contains(q) -> 75
+        app.length >= 3 && q.contains(app) -> 70
+        else -> (similarity(app, q) * 70).toInt()
+    }
+
+    private fun similarity(a: String, b: String): Double {
+        if (a.isEmpty() || b.isEmpty()) return 0.0
+        return 1.0 - levenshtein(a, b).toDouble() / maxOf(a.length, b.length)
+    }
+
+    private fun levenshtein(a: String, b: String): Int {
+        var prev = IntArray(b.length + 1) { it }
+        var cur = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            cur[0] = i
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                cur[j] = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            }
+            val tmp = prev
+            prev = cur
+            cur = tmp
+        }
+        return prev[b.length]
+    }
+
+    private fun openApp(name: String): ToolResult {
+        var q = normalize(name)
+        if (q.isEmpty()) return ToolResult("Nenhum nome de aplicativo foi informado.")
+        val alias = aliases[q]
+        if (alias != null) q = alias
+        val ranked = launchableApps().map { it to score(it.norm, q) }.sortedByDescending { it.second }
+        val best = ranked.firstOrNull()
+        if (best == null || best.second < 50) {
+            val similar = ranked.take(3).joinToString(", ") { it.first.label }
+            return ToolResult("Não encontrei um app chamado \"$name\". Os mais parecidos instalados são: $similar.")
+        }
+        val app = best.first
+        val launch = context.packageManager.getLaunchIntentForPackage(app.pkg)
+            ?: return ToolResult("O app ${app.label} não pode ser aberto.")
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        context.startActivity(launch)
+        return ToolResult("Aplicativo ${app.label} aberto.", leftApp = true)
+    }
+
+    private fun goHome(): ToolResult {
+        val home = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_HOME)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(home)
+        return ToolResult("Voltei para a tela inicial.", leftApp = true)
+    }
+
+    // ---------- Música ----------
+
+    private suspend fun mediaControl(action: String): ToolResult {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        fun press(code: Int) {
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        }
+        when (action) {
+            "play" -> press(KeyEvent.KEYCODE_MEDIA_PLAY)
+            "pause" -> press(KeyEvent.KEYCODE_MEDIA_PAUSE)
+            "toggle" -> press(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            "next" -> press(KeyEvent.KEYCODE_MEDIA_NEXT)
+            "previous" -> {
+                // 1º toque volta ao início da música; o 2º vai para a anterior
+                press(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                delay(350)
+                press(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            }
+            "restart" -> press(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            "stop" -> press(KeyEvent.KEYCODE_MEDIA_STOP)
+            else -> return ToolResult("Ação de mídia desconhecida: $action")
+        }
+        return ToolResult("Comando de mídia '$action' enviado ao app que está tocando.")
+    }
+
+    private fun playMusic(query: String, app: String): ToolResult {
+        if (query.isBlank()) return ToolResult("Não sei o que tocar.")
+        val pkg: String
+        val label: String
+        when (app.lowercase()) {
+            "youtube_music", "youtube music" -> {
+                pkg = "com.google.android.apps.youtube.music"
+                label = "YouTube Music"
+            }
+            "deezer" -> {
+                pkg = "deezer.android.app"
+                label = "Deezer"
+            }
+            else -> {
+                pkg = "com.spotify.music"
+                label = "Spotify"
+            }
+        }
+        val search = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+            setPackage(pkg)
+            putExtra(SearchManager.QUERY, query)
+            putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(search)
+            return ToolResult("Pedi para o $label tocar \"$query\".", leftApp = true)
+        } catch (e: ActivityNotFoundException) {
+            // segue para o plano B
+        }
+        if (pkg == "com.spotify.music") {
+            try {
+                val view = Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:" + Uri.encode(query)))
+                    .setPackage(pkg)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(view)
+                return ToolResult("Abri a busca do Spotify com \"$query\"; falta tocar em play.", leftApp = true)
+            } catch (e: ActivityNotFoundException) {
+                // Spotify não instalado
+            }
+        }
+        return ToolResult("O $label não parece estar instalado neste celular.")
+    }
+
+    // ---------- Volume e lanterna ----------
+
+    private fun setVolume(action: String, level: Int): ToolResult {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val stream = AudioManager.STREAM_MUSIC
+        val max = am.getStreamMaxVolume(stream)
+        val steps = maxOf(1, Math.round(max * 0.1f))
+        when (action) {
+            "up" -> repeat(steps) {
+                am.adjustStreamVolume(stream, AudioManager.ADJUST_RAISE, if (it == steps - 1) AudioManager.FLAG_SHOW_UI else 0)
+            }
+            "down" -> repeat(steps) {
+                am.adjustStreamVolume(stream, AudioManager.ADJUST_LOWER, if (it == steps - 1) AudioManager.FLAG_SHOW_UI else 0)
+            }
+            "mute" -> am.adjustStreamVolume(stream, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
+            "unmute" -> am.adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, AudioManager.FLAG_SHOW_UI)
+            "max" -> am.setStreamVolume(stream, max, AudioManager.FLAG_SHOW_UI)
+            "set" -> {
+                if (level !in 0..10) return ToolResult("Nível de volume inválido; use de 0 a 10.")
+                am.setStreamVolume(stream, (level * max + 5) / 10, AudioManager.FLAG_SHOW_UI)
+            }
+            else -> return ToolResult("Ação de volume desconhecida: $action")
+        }
+        val now = am.getStreamVolume(stream)
+        val pct = if (max > 0) now * 100 / max else 0
+        return ToolResult("Volume da mídia agora em $pct%.")
+    }
+
+    private fun flashlight(on: Boolean): ToolResult {
+        val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val id = cm.cameraIdList.firstOrNull {
+            cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        } ?: return ToolResult("Este celular não tem lanterna disponível.")
+        cm.setTorchMode(id, on)
+        return ToolResult(if (on) "Lanterna ligada." else "Lanterna desligada.")
+    }
+
+    // ---------- Relógio ----------
+
+    private fun formatDuration(total: Int): String {
+        val h = total / 3600
+        val m = (total % 3600) / 60
+        val s = total % 60
+        val parts = mutableListOf<String>()
+        if (h > 0) parts.add(if (h == 1) "1 hora" else "$h horas")
+        if (m > 0) parts.add(if (m == 1) "1 minuto" else "$m minutos")
+        if (s > 0) parts.add(if (s == 1) "1 segundo" else "$s segundos")
+        return parts.joinToString(" e ")
+    }
+
+    private fun setTimer(seconds: Int, label: String): ToolResult {
+        if (seconds !in 1..86400) return ToolResult("Duração inválida para o timer.")
+        val timer = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+            putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+            if (label.isNotBlank()) putExtra(AlarmClock.EXTRA_MESSAGE, label)
+            putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(timer)
+            ToolResult("Timer de ${formatDuration(seconds)} criado.")
+        } catch (e: ActivityNotFoundException) {
+            ToolResult("Não encontrei um app de relógio que aceite timers.")
+        }
+    }
+
+    private fun setAlarm(hour: Int, minute: Int, label: String): ToolResult {
+        if (hour !in 0..23 || minute !in 0..59) return ToolResult("Horário inválido para o alarme.")
+        val alarm = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+            putExtra(AlarmClock.EXTRA_HOUR, hour)
+            putExtra(AlarmClock.EXTRA_MINUTES, minute)
+            if (label.isNotBlank()) putExtra(AlarmClock.EXTRA_MESSAGE, label)
+            putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(alarm)
+            ToolResult("Alarme criado para " + String.format("%02d:%02d", hour, minute) + ".")
+        } catch (e: ActivityNotFoundException) {
+            ToolResult("Não encontrei um app de relógio que aceite alarmes.")
+        }
+    }
+
+    // ---------- Internet e bateria ----------
+
+    private fun webSearch(query: String): ToolResult {
+        if (query.isBlank()) return ToolResult("Nada para pesquisar.")
+        val uri = Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))
+        context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return ToolResult("Pesquisa aberta no navegador.", leftApp = true)
+    }
+
+    private fun deviceStatus(): ToolResult {
+        val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        val pct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val charging = bm.isCharging
+        return ToolResult("Bateria em $pct%" + (if (charging) ", carregando." else ", fora da tomada."))
+    }
+}
