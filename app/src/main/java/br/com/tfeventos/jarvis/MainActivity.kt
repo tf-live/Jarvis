@@ -54,6 +54,10 @@ class MainActivity : ComponentActivity() {
             sendText = { text -> if (ensureMic(false)) command(JarvisService.ACTION_TEXT, text) },
             setWake = { on -> setWake(on) },
             settingsChanged = { if (Hub.serviceOn.value) command(JarvisService.ACTION_REFRESH) },
+            setRoute = { route ->
+                prefs.audioRoute = route
+                if (Hub.serviceOn.value) command(JarvisService.ACTION_REFRESH)
+            },
             testVoice = { if (ensureMic(false)) command(JarvisService.ACTION_TEST) },
             newChat = {
                 prefs.forgetConversation()

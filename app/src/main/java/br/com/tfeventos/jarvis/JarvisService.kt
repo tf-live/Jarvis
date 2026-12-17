@@ -83,6 +83,7 @@ class JarvisService : Service() {
 
     private var focusRequest: AudioFocusRequest? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var proximityLock: PowerManager.WakeLock? = null
     private var foreground = false
     private var stopping = false
 
@@ -116,6 +117,8 @@ class JarvisService : Service() {
                 if (engine == Engine.LIVE) endLive(null, keepAlive = true)
                 startLive("Apresente-se em uma frase curta, com o seu estilo.")
             }
+            // mudou um ajuste: no meio da conversa, troca a saída da voz na hora
+            ACTION_REFRESH -> if (engine == Engine.LIVE) applyRoute() else applyWake()
             else -> applyWake()
         }
         if (engine == Engine.OFF) shutdown()
@@ -623,16 +626,9 @@ class JarvisService : Service() {
 
     private fun enterCallAudio() {
         try {
+            // modo "ligação": usa o cancelamento de eco do celular, como numa chamada no viva-voz
             audio.mode = AudioManager.MODE_IN_COMMUNICATION
-            if (!headsetConnected()) {
-                if (Build.VERSION.SDK_INT >= 31) {
-                    audio.availableCommunicationDevices
-                        .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-                        ?.let { audio.setCommunicationDevice(it) }
-                } else {
-                    setSpeaker(true)
-                }
-            }
+            applyRoute()
             // garante um volume confortável para a voz do Jarvis
             val max = audio.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)
             val cur = audio.getStreamVolume(AudioManager.STREAM_VOICE_CALL)
@@ -656,7 +652,59 @@ class JarvisService : Service() {
         }
     }
 
+    /**
+     * Escolhe por onde o Jarvis fala (Ajustes > Saída da voz):
+     *  - viva-voz: sempre no alto-falante, mesmo com fone ou Bluetooth conectado;
+     *  - ouvido (modo telefone): no alto-falante de ligação, e a tela apaga ao encostar no rosto;
+     *  - automático: fone/Bluetooth se estiver conectado; se não, viva-voz.
+     */
+    private fun applyRoute() {
+        try {
+            val route = prefs.audioRoute
+            val earpiece = route == Prefs.ROUTE_EARPIECE
+            val speaker = when (route) {
+                Prefs.ROUTE_SPEAKER -> true
+                Prefs.ROUTE_EARPIECE -> false
+                else -> !headsetConnected()
+            }
+            if (Build.VERSION.SDK_INT >= 31) {
+                val devices = audio.availableCommunicationDevices
+                val target = when {
+                    speaker -> devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                    earpiece -> devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+                    else -> null
+                }
+                if (target != null) audio.setCommunicationDevice(target) else audio.clearCommunicationDevice()
+            } else {
+                setSpeaker(speaker)
+            }
+            if (earpiece) acquireProximity() else releaseProximity()
+        } catch (e: Exception) {
+            // segue com a saída padrão
+        }
+    }
+
+    private fun acquireProximity() {
+        if (proximityLock?.isHeld == true) return
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (!pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) return
+        proximityLock = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "Jarvis:ouvido").apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+    }
+
+    private fun releaseProximity() {
+        try {
+            proximityLock?.let { if (it.isHeld) it.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY) }
+        } catch (e: Exception) {
+            // ignora
+        }
+        proximityLock = null
+    }
+
     private fun exitCallAudio() {
+        releaseProximity()
         try {
             if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice() else setSpeaker(false)
             audio.mode = AudioManager.MODE_NORMAL

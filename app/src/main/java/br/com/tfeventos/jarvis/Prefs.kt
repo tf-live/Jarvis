@@ -17,8 +17,15 @@ class Prefs(context: Context) {
 
     /** Chave da API do Gemini (a mesma da V1 continua valendo). */
     var geminiKey: String
-        get() = str("gemini_key", "")
+        get() = cleanKey(str("gemini_key", ""))
         set(value) = putStr("gemini_key", cleanKey(value))
+
+    /** Por onde o Jarvis fala: viva-voz (padrão), no ouvido (modo telefone) ou automático. */
+    var audioRoute: Int
+        get() = sp.getInt("audio_route", ROUTE_SPEAKER)
+        set(value) {
+            sp.edit().putInt("audio_route", value.coerceIn(0, 2)).apply()
+        }
 
     var liveModel: String
         get() = str("live_model", DEFAULT_MODEL)
@@ -79,6 +86,16 @@ class Prefs(context: Context) {
     companion object {
         const val DEFAULT_MODEL = "gemini-3.8-live"
         const val DEFAULT_VOICE = "Charon"
+
+        const val ROUTE_SPEAKER = 0
+        const val ROUTE_EARPIECE = 1
+        const val ROUTE_AUTO = 2
+
+        fun routeName(route: Int): String = when (route) {
+            ROUTE_EARPIECE -> "OUVIDO"
+            ROUTE_AUTO -> "AUTO"
+            else -> "VIVA-VOZ"
+        }
 
         /** Tira espaços, quebras de linha e caracteres invisíveis que às vezes vêm junto ao copiar a chave. */
         fun cleanKey(raw: String): String = raw.filter { it.code in 33..126 }

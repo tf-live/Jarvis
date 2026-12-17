@@ -85,6 +85,7 @@ class Actions(
     val sendText: (String) -> Unit,
     val setWake: (Boolean) -> Unit,
     val settingsChanged: () -> Unit,
+    val setRoute: (Int) -> Unit,
     val testVoice: () -> Unit,
     val newChat: () -> Unit,
     val openUrl: (String) -> Unit,
@@ -106,6 +107,13 @@ private val VOICES = listOf(
     "Kore" to "Feminina, firme",
     "Aoede" to "Feminina, leve",
     "Zephyr" to "Feminina, brilhante"
+)
+
+/** Por onde o Jarvis fala. */
+private val ROUTES = listOf(
+    Triple(Prefs.ROUTE_SPEAKER, "Viva-voz do celular", "Sempre pelo alto-falante, como uma ligação no viva-voz (mesmo com fone conectado)."),
+    Triple(Prefs.ROUTE_EARPIECE, "No ouvido (modo telefone)", "Pelo alto-falante de ligação, como uma chamada normal. A tela apaga ao encostar no rosto."),
+    Triple(Prefs.ROUTE_AUTO, "Automático", "Fone ou Bluetooth quando estiverem conectados; senão, viva-voz.")
 )
 
 @Composable
@@ -176,6 +184,7 @@ private fun MainScreen(
     var showLog by remember { mutableStateOf(false) }
     var typed by remember { mutableStateOf("") }
     var wakeOn by remember { mutableStateOf(prefs.wakeEnabled) }
+    var route by remember { mutableIntStateOf(prefs.audioRoute) }
 
     val live = phase == Phase.CONNECTING || phase == Phase.LISTENING || phase == Phase.THINKING ||
         phase == Phase.EXECUTING || phase == Phase.SPEAKING
@@ -214,7 +223,7 @@ private fun MainScreen(
                         onClick = { if (live) actions.endTalk() else actions.talk() }
                     )
                     CornerLabel("MIC 16 kHz", Modifier.align(Alignment.TopStart))
-                    CornerLabel("VOZ 24 kHz", Modifier.align(Alignment.TopEnd))
+                    CornerLabel("SAÍDA · " + Prefs.routeName(route), Modifier.align(Alignment.TopEnd))
                     CornerLabel("GEMINI 3.8 LIVE", Modifier.align(Alignment.BottomStart))
                     CornerLabel(if (wakeOn) "HEY JARVIS · ON" else "HEY JARVIS · OFF", Modifier.align(Alignment.BottomEnd))
                 }
@@ -266,9 +275,20 @@ private fun MainScreen(
                 }
             }
 
-            WakeChip(wakeOn) {
-                wakeOn = !wakeOn
-                actions.setWake(wakeOn)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+            ) {
+                HudChip(if (wakeOn) "HEY JARVIS · ON" else "HEY JARVIS · OFF", wakeOn) {
+                    wakeOn = !wakeOn
+                    actions.setWake(wakeOn)
+                }
+                HudChip("SAÍDA · " + Prefs.routeName(route), true) {
+                    route = (route + 1) % 3
+                    actions.setRoute(route)
+                }
             }
 
             Row(
@@ -494,26 +514,25 @@ private fun SetupRow(label: String, done: Boolean, button: String, onClick: () -
 }
 
 @Composable
-private fun WakeChip(on: Boolean, onClick: () -> Unit) {
+private fun HudChip(text: String, on: Boolean, onClick: () -> Unit) {
     val shape = CutCornerShape(6.dp)
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier
-                .padding(top = 8.dp)
-                .clip(shape)
-                .border(1.dp, (if (on) Cyan else Steel).copy(alpha = 0.7f), shape)
-                .background((if (on) Cyan else Steel).copy(alpha = 0.08f))
-                .clickable(onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 7.dp)
-        ) {
-            Text(
-                if (on) "ATIVAÇÃO POR VOZ · LIGADA" else "ATIVAÇÃO POR VOZ · DESLIGADA",
-                color = if (on) Cyan else TextDim,
-                fontFamily = Orbitron,
-                fontSize = 10.sp,
-                letterSpacing = 1.5.sp
-            )
-        }
+    val color = if (on) Cyan else Steel
+    Box(
+        Modifier
+            .clip(shape)
+            .border(1.dp, color.copy(alpha = 0.7f), shape)
+            .background(color.copy(alpha = 0.08f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp)
+    ) {
+        Text(
+            text,
+            color = if (on) Cyan else TextDim,
+            fontFamily = Orbitron,
+            fontSize = 10.sp,
+            letterSpacing = 1.2.sp,
+            maxLines = 1
+        )
     }
 }
 
@@ -637,6 +656,7 @@ private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onB
     var sensitivity by remember { mutableIntStateOf(prefs.wakeSensitivity) }
     var barge by remember { mutableStateOf(prefs.bargeIn) }
     var model by remember { mutableStateOf(prefs.liveModel) }
+    var route by remember { mutableIntStateOf(prefs.audioRoute) }
 
     Column(
         Modifier
@@ -683,6 +703,16 @@ private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onB
                 }
             }
             HudButton("Testar voz", modifier = Modifier.fillMaxWidth()) { actions.testVoice() }
+        }
+
+        HudPanel("Saída da voz") {
+            for ((id, title, description) in ROUTES) {
+                VoiceRow(title, description, route == id) {
+                    route = id
+                    actions.setRoute(id)
+                }
+            }
+            Hint("Dá para trocar também no atalho “SAÍDA” da tela principal, até no meio da conversa.")
         }
 
         HudPanel("Você") {
