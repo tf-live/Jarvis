@@ -12,9 +12,9 @@ import java.nio.ByteOrder
  * Processa blocos de 80 ms (1280 amostras a 16 kHz), igual à implementação original em Python.
  */
 class WakeWord(context: Context) : Closeable {
-    private val mel = Interpreter(load(context, "oww/melspectrogram.tflite"), options())
-    private val emb = Interpreter(load(context, "oww/embedding_model.tflite"), options())
-    private val kw = Interpreter(load(context, "oww/hey_jarvis_v0.1.tflite"), options())
+    private val mel = create(context, "oww/melspectrogram.tflite")
+    private val emb = create(context, "oww/embedding_model.tflite")
+    private val kw = create(context, "oww/hey_jarvis_v0.1.tflite")
 
     private val raw = ShortArray(RAW)
     private val melIn = Array(1) { FloatArray(RAW) }
@@ -87,7 +87,22 @@ class WakeWord(context: Context) : Closeable {
         private const val MEL_FRAMES = 8
         private const val WARMUP = 20
 
-        private fun options(): Interpreter.Options = Interpreter.Options().setNumThreads(1)
+        /**
+         * Cria o modelo. O melspectrograma vem com entrada fixa de 1760 amostras (o arquivo original
+         * começava com 1 amostra e o Android falhava ao montá-lo). Se o acelerador XNNPACK falhar
+         * em algum aparelho, tenta de novo sem ele.
+         */
+        private fun create(context: Context, name: String): Interpreter {
+            return try {
+                Interpreter(load(context, name), Interpreter.Options().setNumThreads(1))
+            } catch (e: Exception) {
+                try {
+                    Interpreter(load(context, name), Interpreter.Options().setNumThreads(1).setUseXNNPACK(false))
+                } catch (e2: Exception) {
+                    throw IllegalStateException("modelo $name: ${e2.message ?: e.message}", e2)
+                }
+            }
+        }
 
         private fun load(context: Context, name: String): ByteBuffer {
             val bytes = context.assets.open(name).use { it.readBytes() }
