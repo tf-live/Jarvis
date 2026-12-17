@@ -1,74 +1,41 @@
 package br.com.tfeventos.jarvis
 
 import android.Manifest
-import android.app.Activity
-import android.content.Context
+import android.annotation.SuppressLint
+import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
-import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
-import android.speech.tts.Voice
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var prefs: Prefs
-    private lateinit var tools: PhoneTools
-    private lateinit var brain: Brain
-    private val ui = UiState()
+    private var perms by mutableStateOf(PermState())
+    private var pendingTalk = false
+    private var pendingWake = false
 
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
-    private var recognizer: SpeechRecognizer? = null
-    private var thinkingJob: Job? = null
-
-    private var lastLeftApp = false
-    private var listenAfterSpeech = false
-    private var utteranceCount = 0
-    private var currentUtterance = ""
-
-    private val audioManager: AudioManager by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-    private var focusRequest: AudioFocusRequest? = null
-    private val speechAttributes: AudioAttributes by lazy {
-        AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANT)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-            .build()
-    }
-
-    private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startListening() else ui.hint = "Preciso da permissão do microfone para te ouvir."
-    }
-
-    // Plano B: tela de voz do Google, se o reconhecimento direto não existir no celular
-    private val voiceActivity = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val text = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (result.resultCode == Activity.RESULT_OK && !text.isNullOrBlank()) {
-            handleUserText(text)
-        } else {
-            ui.mode = Mode.IDLE
+    private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        refreshPerms()
+        if (pendingTalk) {
+            pendingTalk = false
+            if (perms.mic) command(JarvisService.ACTION_TALK)
+        }
+        if (pendingWake) {
+            pendingWake = false
+            if (perms.mic) command(JarvisService.ACTION_START)
         }
     }
 
@@ -79,331 +46,160 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
-        tools = PhoneTools(this)
-        brain = Brain(prefs, tools)
-        if (!prefs.hasKey) ui.hint = "Abra os Ajustes e cole a chave da IA para começar."
-        initTts()
+        refreshPerms()
 
-        setContent {
-            JarvisApp(
-                ui = ui,
-                prefs = prefs,
-                onOrb = { onOrbTap() },
-                onSend = { handleUserText(it) },
-                onNewChat = { newChat() },
-                voices = { voiceNames() },
-                onTestVoice = { testVoice(it) },
-                onSaveSettings = { onSettingsSaved() },
-                onOpenUrl = { openUrl(it) },
-                onAssistantSettings = { openAssistantSettings() }
-            )
-        }
+        val actions = Actions(
+            talk = { talk() },
+            endTalk = { command(JarvisService.ACTION_END) },
+            sendText = { text -> if (ensureMic(false)) command(JarvisService.ACTION_TEXT, text) },
+            setWake = { on -> setWake(on) },
+            settingsChanged = { if (Hub.serviceOn.value) command(JarvisService.ACTION_REFRESH) },
+            testVoice = { if (ensureMic(false)) command(JarvisService.ACTION_TEST) },
+            newChat = {
+                prefs.forgetConversation()
+                Hub.clearConversation()
+                if (Hub.isLive) command(JarvisService.ACTION_END)
+            },
+            openUrl = { url -> openUrl(url) },
+            askPermissions = { askPerms() },
+            openOverlay = { openAppSettingsScreen(Settings.ACTION_MANAGE_OVERLAY_PERMISSION) },
+            openBattery = { openBattery() },
+            openAssistant = { openAssistant() },
+            dismissError = {
+                Hub.error.value = null
+                Hub.notice.value = null
+            }
+        )
+
+        setContent { JarvisApp(prefs, perms, actions) }
 
         addOnNewIntentListener { newIntent ->
             setIntent(newIntent)
-            handleLaunchIntent(newIntent)
+            handleIntent(newIntent)
         }
-        if (savedInstanceState == null) handleLaunchIntent(intent)
+        if (savedInstanceState == null) handleIntent(intent)
     }
 
-    /** Aberto pelo atalho de assistente (botão lateral) ou pelo botão do fone: já começa ouvindo. */
-    private fun handleLaunchIntent(launch: Intent?) {
+    override fun onResume() {
+        super.onResume()
+        Hub.uiVisible = true
+        refreshPerms()
+        if (prefs.wakeEnabled && perms.mic && !Hub.serviceOn.value) command(JarvisService.ACTION_START)
+    }
+
+    override fun onPause() {
+        Hub.uiVisible = false
+        super.onPause()
+    }
+
+    /** Aberto pelo atalho de assistente (botão lateral) ou pelo botão do fone: já começa a conversa. */
+    private fun handleIntent(launch: Intent?) {
         val action = launch?.action ?: return
         if (action == Intent.ACTION_ASSIST || action == Intent.ACTION_VOICE_COMMAND) {
-            ui.showSettings = false
-            window.decorView.post { startListening() }
+            window.decorView.post { talk() }
         }
     }
 
-    private fun onOrbTap() {
-        when (ui.mode) {
-            Mode.LISTENING -> recognizer?.stopListening()
-            Mode.SPEAKING -> stopSpeaking()
-            Mode.THINKING -> {
-                thinkingJob?.cancel()
-                ui.mode = Mode.IDLE
-                ui.hint = "Cancelado."
-            }
-            Mode.IDLE -> startListening()
-        }
+    private fun hasMic(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun talk() {
+        if (!ensureMic(true)) return
+        command(JarvisService.ACTION_TALK)
     }
 
-    // ---------- Ouvir ----------
-
-    private fun recognizerIntent(): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
-        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-        putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-        putExtra(RecognizerIntent.EXTRA_PROMPT, "Pode falar, senhor")
+    private fun ensureMic(talkAfter: Boolean): Boolean {
+        if (hasMic()) return true
+        pendingTalk = talkAfter
+        askPerms()
+        return false
     }
 
-    private fun startListening() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            micPermission.launch(Manifest.permission.RECORD_AUDIO)
-            return
-        }
-        stopSpeaking()
-        ui.partial = ""
-        ui.hint = ""
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            try {
-                ui.mode = Mode.LISTENING
-                voiceActivity.launch(recognizerIntent())
-            } catch (e: Exception) {
-                ui.mode = Mode.IDLE
-                ui.hint = "Este celular não tem reconhecimento de voz. Instale ou atualize o app Google."
-            }
-            return
-        }
-        val r = recognizer ?: SpeechRecognizer.createSpeechRecognizer(this).also {
-            it.setRecognitionListener(listener)
-            recognizer = it
-        }
-        r.cancel()
-        ui.mode = Mode.LISTENING
-        r.startListening(recognizerIntent())
+    private fun askPerms() {
+        val list = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33) list.add(Manifest.permission.POST_NOTIFICATIONS)
+        permLauncher.launch(list.toTypedArray())
     }
 
-    private val listener = object : RecognitionListener {
-        override fun onReadyForSpeech(params: Bundle?) {
-            ui.mode = Mode.LISTENING
-        }
-
-        override fun onBeginningOfSpeech() {}
-
-        override fun onRmsChanged(rmsdB: Float) {
-            ui.level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
-        }
-
-        override fun onBufferReceived(buffer: ByteArray?) {}
-
-        override fun onEndOfSpeech() {
-            ui.level = 0f
-        }
-
-        override fun onError(error: Int) {
-            ui.level = 0f
-            if (ui.mode == Mode.LISTENING) ui.mode = Mode.IDLE
-            ui.hint = when (error) {
-                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Não ouvi nada. Toque no círculo para falar."
-                SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Sem internet para reconhecer a voz."
-                SpeechRecognizer.ERROR_AUDIO -> "Erro no microfone."
-                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Sem permissão de microfone."
-                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "O reconhecimento de voz está ocupado. Tente de novo."
-                SpeechRecognizer.ERROR_CLIENT -> "Toque no círculo para falar."
-                else -> "Erro no reconhecimento de voz (código $error)."
-            }
-        }
-
-        override fun onResults(results: Bundle?) {
-            ui.level = 0f
-            ui.partial = ""
-            val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-            if (text.isBlank()) {
-                ui.mode = Mode.IDLE
-                ui.hint = "Não entendi. Tente de novo."
+    private fun setWake(on: Boolean) {
+        prefs.wakeEnabled = on
+        if (on) {
+            if (!hasMic()) {
+                pendingWake = true
+                askPerms()
                 return
             }
-            handleUserText(text)
-        }
-
-        override fun onPartialResults(partialResults: Bundle?) {
-            ui.partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-        }
-
-        override fun onEvent(eventType: Int, params: Bundle?) {}
-    }
-
-    // ---------- Pensar ----------
-
-    private fun handleUserText(raw: String) {
-        val text = raw.trim()
-        if (text.isEmpty()) return
-        ui.input = ""
-        ui.partial = ""
-        ui.log.add(ChatLine(fromUser = true, text = text))
-        lastLeftApp = false
-        if (!prefs.hasKey) {
-            ui.hint = "Configure a chave da IA em Ajustes."
-            speak("Preciso de uma chave de IA para pensar, senhor. Abra os Ajustes e cole a chave.", allowListen = false)
-            return
-        }
-        ui.mode = Mode.THINKING
-        ui.hint = ""
-        thinkingJob?.cancel()
-        thinkingJob = lifecycleScope.launch {
-            try {
-                val answer = withContext(Dispatchers.IO) {
-                    brain.ask(text) { name, args -> withContext(Dispatchers.Main) { tools.execute(name, args) } }
-                }
-                lastLeftApp = answer.leftApp
-                speak(answer.text, allowListen = true)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val (spoken, detail) = Errors.describe(e, prefs)
-                lastLeftApp = false
-                speak(spoken, allowListen = false)
-                ui.hint = detail
-            }
+            command(JarvisService.ACTION_START)
+        } else if (Hub.serviceOn.value) {
+            command(JarvisService.ACTION_REFRESH)
         }
     }
 
-    // ---------- Falar ----------
-
-    private fun initTts() {
-        tts = TextToSpeech(this) { status -> onTtsInit(status) }
-    }
-
-    private fun onTtsInit(status: Int) {
-        val engine = tts
-        if (status != TextToSpeech.SUCCESS || engine == null) {
-            ui.hint = "Não consegui iniciar a voz do celular."
-            return
-        }
-        val result = engine.setLanguage(Locale.forLanguageTag("pt-BR"))
-        ttsReady = result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED
-        if (!ttsReady) ui.hint = "Instale a voz em português nas configurações de texto para fala do celular."
-        engine.setAudioAttributes(speechAttributes)
-        engine.setPitch(0.92f)
-        engine.setSpeechRate(1.05f)
-        applyVoice(prefs.voiceName)
-        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
-
-            override fun onDone(utteranceId: String?) {
-                runOnUiThread { finishSpeaking(utteranceId, completed = true) }
-            }
-
-            @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) {
-                runOnUiThread { finishSpeaking(utteranceId, completed = false) }
-            }
-
-            override fun onError(utteranceId: String?, errorCode: Int) {
-                runOnUiThread { finishSpeaking(utteranceId, completed = false) }
-            }
-
-            override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                runOnUiThread { finishSpeaking(utteranceId, completed = false) }
-            }
-        })
-    }
-
-    private fun cleanForSpeech(text: String): String =
-        text.replace(Regex("[*#_`>~]"), " ").replace(Regex("\\s+"), " ").trim()
-
-    private fun speak(text: String, allowListen: Boolean, addToLog: Boolean = true, voice: String? = null) {
-        if (addToLog) ui.log.add(ChatLine(fromUser = false, text = text))
-        listenAfterSpeech = allowListen && !lastLeftApp && (prefs.continuous || text.trimEnd().endsWith("?"))
-        val engine = tts
-        if (engine == null || !ttsReady) {
-            ui.mode = Mode.IDLE
-            return
-        }
-        applyVoice(voice ?: prefs.voiceName)
-        utteranceCount++
-        currentUtterance = "jarvis-$utteranceCount"
-        ui.mode = Mode.SPEAKING
-        duckOthers()
-        engine.speak(cleanForSpeech(text), TextToSpeech.QUEUE_FLUSH, null, currentUtterance)
-    }
-
-    private fun stopSpeaking() {
-        currentUtterance = ""
-        tts?.stop()
-        releaseFocus()
-        if (ui.mode == Mode.SPEAKING) ui.mode = Mode.IDLE
-    }
-
-    private fun finishSpeaking(utteranceId: String?, completed: Boolean) {
-        if (utteranceId == null || utteranceId != currentUtterance) return
-        currentUtterance = ""
-        releaseFocus()
-        if (ui.mode == Mode.SPEAKING) ui.mode = Mode.IDLE
-        if (completed && listenAfterSpeech && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            startListening()
-        }
-    }
-
-    /** Abaixa a música enquanto o Jarvis fala. */
-    private fun duckOthers() {
-        if (focusRequest != null) return
-        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-            .setAudioAttributes(speechAttributes)
-            .build()
-        focusRequest = request
-        audioManager.requestAudioFocus(request)
-    }
-
-    private fun releaseFocus() {
-        val request = focusRequest ?: return
-        audioManager.abandonAudioFocusRequest(request)
-        focusRequest = null
-    }
-
-    // ---------- Vozes ----------
-
-    private fun ptVoices(): List<Voice> {
-        var all: Set<Voice>? = null
+    private fun command(action: String, text: String? = null) {
+        val intent = Intent(this, JarvisService::class.java).setAction(action)
+        if (text != null) intent.putExtra(JarvisService.EXTRA_TEXT, text)
         try {
-            all = tts?.voices
+            if (Hub.serviceOn.value) startService(intent) else ContextCompat.startForegroundService(this, intent)
         } catch (e: Exception) {
-            // alguns motores de voz falham ao listar
+            Hub.error.value = "Não consegui iniciar o Jarvis: ${e.javaClass.simpleName}: ${e.message}"
         }
-        val list = all ?: return emptyList()
-        return list
-            .filter { it.locale.language == "pt" && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
-            .sortedWith(compareBy<Voice>({ it.locale.country != "BR" }, { it.isNetworkConnectionRequired }, { it.name }))
     }
 
-    private fun voiceNames(): List<String> = ptVoices().map { it.name }
-
-    private fun applyVoice(name: String) {
-        val engine = tts ?: return
-        if (name.isEmpty()) {
-            engine.setLanguage(Locale.forLanguageTag("pt-BR"))
-            return
+    private fun refreshPerms() {
+        val power = getSystemService(PowerManager::class.java)
+        val assistant = if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true
+            } catch (e: Exception) {
+                false
+            }
+        } else {
+            false
         }
-        val chosen = ptVoices().firstOrNull { it.name == name } ?: return
-        engine.setVoice(chosen)
-    }
-
-    private fun testVoice(name: String) {
-        lastLeftApp = false
-        val who = prefs.userName.ifBlank { "senhor" }
-        speak("Às suas ordens, $who. Esta é a minha voz.", allowListen = false, addToLog = false, voice = name)
-    }
-
-    // ---------- Outros ----------
-
-    private fun newChat() {
-        thinkingJob?.cancel()
-        recognizer?.cancel()
-        stopSpeaking()
-        brain.reset()
-        ui.log.clear()
-        ui.mode = Mode.IDLE
-        ui.hint = "Nova conversa. Toque no círculo para falar."
-    }
-
-    private fun onSettingsSaved() {
-        brain.reset()
-        applyVoice(prefs.voiceName)
-        ui.hint = if (prefs.hasKey) "Tudo pronto, senhor. Toque no círculo para falar." else "Falta colar a chave da IA nos Ajustes."
+        perms = PermState(
+            mic = hasMic(),
+            notifications = Build.VERSION.SDK_INT < 33 ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
+            overlay = Settings.canDrawOverlays(this),
+            battery = power?.isIgnoringBatteryOptimizations(packageName) == true,
+            assistant = assistant
+        )
     }
 
     private fun openUrl(url: String) {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         } catch (e: Exception) {
-            ui.hint = "Não consegui abrir o navegador."
+            Hub.error.value = "Não consegui abrir o navegador."
         }
     }
 
-    private fun openAssistantSettings() {
+    private fun openAppSettingsScreen(action: String) {
+        try {
+            startActivity(Intent(action, Uri.parse("package:$packageName")))
+        } catch (e: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            } catch (ex: Exception) {
+                Hub.error.value = "Não consegui abrir essa configuração."
+            }
+        }
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun openBattery() {
+        try {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        } catch (e: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (ex: Exception) {
+                Hub.error.value = "Não consegui abrir a configuração de bateria."
+            }
+        }
+    }
+
+    private fun openAssistant() {
         val options = listOf(
             Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
             Intent(Settings.ACTION_VOICE_INPUT_SETTINGS),
@@ -417,23 +213,5 @@ class MainActivity : ComponentActivity() {
                 // tenta a próxima tela
             }
         }
-    }
-
-    override fun onPause() {
-        super.onPause()
-        if (ui.mode == Mode.LISTENING) {
-            recognizer?.cancel()
-            ui.mode = Mode.IDLE
-            ui.level = 0f
-        }
-    }
-
-    override fun onDestroy() {
-        recognizer?.destroy()
-        recognizer = null
-        tts?.shutdown()
-        tts = null
-        releaseFocus()
-        super.onDestroy()
     }
 }

@@ -4,58 +4,83 @@ import android.content.Context
 
 /** Ajustes do Jarvis, guardados só neste celular. */
 class Prefs(context: Context) {
-    private val sp = context.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
+    private val sp = context.applicationContext.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
 
     private fun str(key: String, def: String): String = sp.getString(key, def) ?: def
     private fun putStr(key: String, value: String) {
         sp.edit().putString(key, value).apply()
     }
 
-    var provider: String
-        get() = str("provider", PROVIDER_GEMINI)
-        set(value) = putStr("provider", value)
+    private fun putBool(key: String, value: Boolean) {
+        sp.edit().putBoolean(key, value).apply()
+    }
 
+    /** Chave da API do Gemini (a mesma da V1 continua valendo). */
     var geminiKey: String
         get() = str("gemini_key", "")
-        set(value) = putStr("gemini_key", value.trim())
+        set(value) = putStr("gemini_key", cleanKey(value))
 
-    var geminiModel: String
-        get() = str("gemini_model", DEFAULT_GEMINI_MODEL)
-        set(value) = putStr("gemini_model", value.trim().ifEmpty { DEFAULT_GEMINI_MODEL })
+    var liveModel: String
+        get() = str("live_model", DEFAULT_MODEL)
+        set(value) = putStr("live_model", value.trim().ifEmpty { DEFAULT_MODEL })
 
-    var claudeKey: String
-        get() = str("claude_key", "")
-        set(value) = putStr("claude_key", value.trim())
-
-    var claudeModel: String
-        get() = str("claude_model", DEFAULT_CLAUDE_MODEL)
-        set(value) = putStr("claude_model", value.trim().ifEmpty { DEFAULT_CLAUDE_MODEL })
-
-    var claudeWorkspace: String
-        get() = str("claude_workspace", "")
-        set(value) = putStr("claude_workspace", value.trim())
+    var voice: String
+        get() = str("live_voice", DEFAULT_VOICE)
+        set(value) = putStr("live_voice", value)
 
     var userName: String
         get() = str("user_name", "Tiago")
         set(value) = putStr("user_name", value.trim())
 
-    var continuous: Boolean
-        get() = sp.getBoolean("continuous", false)
+    var wakeEnabled: Boolean
+        get() = sp.getBoolean("wake_enabled", false)
+        set(value) = putBool("wake_enabled", value)
+
+    /** 0 = baixa, 1 = normal, 2 = alta */
+    var wakeSensitivity: Int
+        get() = sp.getInt("wake_sensitivity", 1)
         set(value) {
-            sp.edit().putBoolean("continuous", value).apply()
+            sp.edit().putInt("wake_sensitivity", value.coerceIn(0, 2)).apply()
         }
 
-    var voiceName: String
-        get() = str("voice_name", "")
-        set(value) = putStr("voice_name", value)
+    val wakeThreshold: Float
+        get() = when (wakeSensitivity) {
+            0 -> 0.65f
+            2 -> 0.35f
+            else -> 0.5f
+        }
 
-    val hasKey: Boolean
-        get() = if (provider == PROVIDER_CLAUDE) claudeKey.isNotBlank() else geminiKey.isNotBlank()
+    /** Permite interromper o Jarvis falando por cima dele. */
+    var bargeIn: Boolean
+        get() = sp.getBoolean("barge_in", true)
+        set(value) = putBool("barge_in", value)
+
+    var resumeHandle: String
+        get() = str("resume_handle", "")
+        set(value) = putStr("resume_handle", value)
+
+    var resumeTime: Long
+        get() = sp.getLong("resume_time", 0L)
+        set(value) {
+            sp.edit().putLong("resume_time", value).apply()
+        }
+
+    /** Retoma a conversa anterior se ela foi há menos de 1 hora. */
+    fun validResumeHandle(): String? {
+        val h = resumeHandle
+        return if (h.isNotEmpty() && System.currentTimeMillis() - resumeTime < 60 * 60 * 1000L) h else null
+    }
+
+    fun forgetConversation() {
+        resumeHandle = ""
+        resumeTime = 0L
+    }
 
     companion object {
-        const val PROVIDER_GEMINI = "gemini"
-        const val PROVIDER_CLAUDE = "claude"
-        const val DEFAULT_GEMINI_MODEL = "gemini-flash-latest"
-        const val DEFAULT_CLAUDE_MODEL = "claude-haiku-5-5"
+        const val DEFAULT_MODEL = "gemini-3.8-live"
+        const val DEFAULT_VOICE = "Charon"
+
+        /** Tira espaços, quebras de linha e caracteres invisíveis que às vezes vêm junto ao copiar a chave. */
+        fun cleanKey(raw: String): String = raw.filter { it.code in 33..126 }
     }
 }

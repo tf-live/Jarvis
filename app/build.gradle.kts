@@ -27,7 +27,10 @@ android {
         minSdk = 26
         targetSdk = 34
         versionCode = buildNumber
-        versionName = "1.0.$buildNumber"
+        versionName = "2.0.$buildNumber"
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     signingConfigs {
@@ -91,4 +94,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+    // Conexão de voz em tempo real com o Gemini (WebSocket)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Detector offline de "Hey Jarvis" (modelos do openWakeWord)
+    implementation("org.tensorflow:tensorflow-lite:2.16.1")
 }

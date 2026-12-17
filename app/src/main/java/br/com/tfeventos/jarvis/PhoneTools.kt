@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.provider.AlarmClock
 import android.provider.MediaStore
+import android.provider.Settings
 import android.view.KeyEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -18,8 +19,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.Normalizer
 
-/** Resultado de uma ação no celular. leftApp = o Jarvis saiu da tela (abriu outro app). */
-data class ToolResult(val text: String, val leftApp: Boolean = false)
+/** Resultado de uma ação no celular. */
+data class ToolResult(val text: String)
 
 /** As "mãos" do Jarvis: tudo o que ele consegue fazer no celular. */
 class PhoneTools(private val context: Context) {
@@ -31,11 +32,12 @@ class PhoneTools(private val context: Context) {
         val required: List<String>
     )
 
+    // Tipos no formato oficial do Gemini (STRING, INTEGER, BOOLEAN, OBJECT)
     private fun prop(type: String, description: String): JSONObject =
-        JSONObject().put("type", type).put("description", description)
+        JSONObject().put("type", type.uppercase()).put("description", description)
 
     private fun enumProp(description: String, values: List<String>): JSONObject =
-        prop("string", description).put("enum", JSONArray(values))
+        prop("string", description).put("format", "enum").put("enum", JSONArray(values))
 
     private val defs: List<ToolDef> = listOf(
         ToolDef(
@@ -118,32 +120,24 @@ class PhoneTools(private val context: Context) {
             "Informa a carga da bateria do celular e se está carregando.",
             JSONObject(),
             emptyList()
+        ),
+        ToolDef(
+            "end_conversation",
+            "Encerra a conversa e volta a esperar o 'Hey Jarvis'. Use quando o usuário se despedir, agradecer encerrando ou pedir para você descansar.",
+            JSONObject(),
+            emptyList()
         )
     )
 
     private fun schema(def: ToolDef): JSONObject {
         val s = JSONObject()
-            .put("type", "object")
+            .put("type", "OBJECT")
             .put("properties", JSONObject(def.params.toString()))
         if (def.required.isNotEmpty()) s.put("required", JSONArray(def.required))
         return s
     }
 
-    /** Ferramentas no formato do Claude. */
-    fun claudeTools(): JSONArray {
-        val arr = JSONArray()
-        for (d in defs) {
-            arr.put(
-                JSONObject()
-                    .put("name", d.name)
-                    .put("description", d.description)
-                    .put("input_schema", schema(d))
-            )
-        }
-        return arr
-    }
-
-    /** Ferramentas no formato do Gemini. */
+    /** Ferramentas no formato do Gemini (functionDeclarations). */
     fun geminiDeclarations(): JSONArray {
         val arr = JSONArray()
         for (d in defs) {
@@ -178,6 +172,11 @@ class PhoneTools(private val context: Context) {
             ToolResult("Erro ao executar $name: ${e.message ?: e.javaClass.simpleName}")
         }
     }
+
+    /** Com o Jarvis em segundo plano, o Android só deixa abrir telas se ele puder "aparecer sobre outros apps". */
+    private fun backgroundNote(): String =
+        if (Hub.uiVisible || Settings.canDrawOverlays(context)) ""
+        else " Atenção: o Jarvis está em segundo plano sem a permissão 'Aparecer sobre outros apps', então o Android pode ter bloqueado. Peça para ativar em Ajustes do Jarvis, na parte de Permissões."
 
     // ---------- Abrir apps ----------
 
@@ -263,7 +262,7 @@ class PhoneTools(private val context: Context) {
             ?: return ToolResult("O app ${app.label} não pode ser aberto.")
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         context.startActivity(launch)
-        return ToolResult("Aplicativo ${app.label} aberto.", leftApp = true)
+        return ToolResult("Aplicativo ${app.label} aberto." + backgroundNote())
     }
 
     private fun goHome(): ToolResult {
@@ -271,7 +270,7 @@ class PhoneTools(private val context: Context) {
             .addCategory(Intent.CATEGORY_HOME)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(home)
-        return ToolResult("Voltei para a tela inicial.", leftApp = true)
+        return ToolResult("Voltei para a tela inicial." + backgroundNote())
     }
 
     // ---------- Música ----------
@@ -326,7 +325,7 @@ class PhoneTools(private val context: Context) {
         }
         try {
             context.startActivity(search)
-            return ToolResult("Pedi para o $label tocar \"$query\".", leftApp = true)
+            return ToolResult("Pedi para o $label tocar \"$query\"." + backgroundNote())
         } catch (e: ActivityNotFoundException) {
             // segue para o plano B
         }
@@ -336,7 +335,7 @@ class PhoneTools(private val context: Context) {
                     .setPackage(pkg)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(view)
-                return ToolResult("Abri a busca do Spotify com \"$query\"; falta tocar em play.", leftApp = true)
+                return ToolResult("Abri a busca do Spotify com \"$query\"; falta tocar em play." + backgroundNote())
             } catch (e: ActivityNotFoundException) {
                 // Spotify não instalado
             }
@@ -404,7 +403,7 @@ class PhoneTools(private val context: Context) {
         }
         return try {
             context.startActivity(timer)
-            ToolResult("Timer de ${formatDuration(seconds)} criado.")
+            ToolResult("Timer de ${formatDuration(seconds)} criado." + backgroundNote())
         } catch (e: ActivityNotFoundException) {
             ToolResult("Não encontrei um app de relógio que aceite timers.")
         }
@@ -421,7 +420,7 @@ class PhoneTools(private val context: Context) {
         }
         return try {
             context.startActivity(alarm)
-            ToolResult("Alarme criado para " + String.format("%02d:%02d", hour, minute) + ".")
+            ToolResult("Alarme criado para " + String.format("%02d:%02d", hour, minute) + "." + backgroundNote())
         } catch (e: ActivityNotFoundException) {
             ToolResult("Não encontrei um app de relógio que aceite alarmes.")
         }
@@ -433,7 +432,7 @@ class PhoneTools(private val context: Context) {
         if (query.isBlank()) return ToolResult("Nada para pesquisar.")
         val uri = Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))
         context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        return ToolResult("Pesquisa aberta no navegador.", leftApp = true)
+        return ToolResult("Pesquisa aberta no navegador." + backgroundNote())
     }
 
     private fun deviceStatus(): ToolResult {
