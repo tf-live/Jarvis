@@ -1,35 +1,48 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Ícone: "reator arc" do Homem de Ferro, desenhado com círculos -->
+<!-- Ícone do TF Jarvis: reator arc + "TF JARVIS" (texto convertido em curvas da fonte Orbitron, licença OFL) -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- brilho -->
-    <path
-        android:fillColor="#3300E5FF"
-        android:pathData="M22,54 a32,32 0 1,0 64,0 a32,32 0 1,0 -64,0" />
-    <!-- anel externo -->
+    <path android:pathData="M18,54 a36,36 0 1,0 72,0 a36,36 0 1,0 -72,0">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="54" android:centerY="54" android:gradientRadius="36"
+                android:startColor="#4700E5FF" android:endColor="#0000E5FF" />
+        </aapt:attr>
+    </path>
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FF00E5FF"
-        android:strokeWidth="3"
-        android:pathData="M28,54 a26,26 0 1,0 52,0 a26,26 0 1,0 -52,0" />
-    <!-- segmentos -->
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FF7FEFFF"
-        android:strokeWidth="3"
+        android:strokeWidth="2.2"
         android:strokeLineCap="round"
-        android:pathData="M72.02,61.46 L75.71,62.99 M61.46,72.02 L62.99,75.71 M46.54,72.02 L45.01,75.71 M35.98,61.46 L32.29,62.99 M35.98,46.54 L32.29,45.01 M46.54,35.98 L45.01,32.29 M61.46,35.98 L62.99,32.29 M72.02,46.54 L75.71,45.01" />
-    <!-- anel interno -->
+        android:pathData="M23.4,54 a30.6,30.6 0 1,0 61.2,0 a30.6,30.6 0 1,0 -61.2,0" />
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FF80F0FF"
-        android:strokeWidth="2"
-        android:pathData="M38,54 a16,16 0 1,0 32,0 a16,16 0 1,0 -32,0" />
-    <!-- núcleo -->
+        android:strokeColor="#8C00E5FF"
+        android:strokeWidth="0.9"
+        android:strokeLineCap="round"
+        android:pathData="M85.9,54 L87,54 M84.81,62.26 L85.88,62.54 M81.63,69.95 L82.58,70.5 M76.56,76.56 L77.33,77.33 M69.95,81.63 L70.5,82.58 M62.26,84.81 L62.54,85.88 M54,85.9 L54,87 M45.74,84.81 L45.46,85.88 M38.05,81.63 L37.5,82.58 M31.44,76.56 L30.67,77.33 M26.37,69.95 L25.42,70.5 M23.19,62.26 L22.12,62.54 M22.1,54 L21,54 M23.19,45.74 L22.12,45.46 M26.37,38.05 L25.42,37.5 M31.44,31.44 L30.67,30.67 M38.05,26.37 L37.5,25.42 M45.74,23.19 L45.46,22.12 M54,22.1 L54,21 M62.26,23.19 L62.54,22.12 M69.95,26.37 L70.5,25.42 M76.56,31.44 L77.33,30.67 M81.63,38.05 L82.58,37.5 M84.81,45.74 L85.88,45.46" />
     <path
-        android:fillColor="#FFE0FFFF"
-        android:pathData="M46,54 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0" />
+        android:fillColor="#00000000"
+        android:strokeColor="#9900E5FF"
+        android:strokeWidth="1.3"
+        android:strokeLineCap="butt"
+        android:pathData="M56.15,26.68 A27.4,27.4 0 0,1 65.8,29.27 M69.52,31.42 A27.4,27.4 0 0,1 76.58,38.48 M78.73,42.2 A27.4,27.4 0 0,1 81.32,51.85 M81.32,56.15 A27.4,27.4 0 0,1 78.73,65.8 M76.58,69.52 A27.4,27.4 0 0,1 69.52,76.58 M65.8,78.73 A27.4,27.4 0 0,1 56.15,81.32 M51.85,81.32 A27.4,27.4 0 0,1 42.2,78.73 M38.48,76.58 A27.4,27.4 0 0,1 31.42,69.52 M29.27,65.8 A27.4,27.4 0 0,1 26.68,56.15 M26.68,51.85 A27.4,27.4 0 0,1 29.27,42.2 M31.42,38.48 A27.4,27.4 0 0,1 38.48,31.42 M42.2,29.27 A27.4,27.4 0 0,1 51.85,26.68" />
+    <path
+        android:fillColor="#FFFFB627"
+        android:pathData="M43.9 55.2V43.06H37.83V39.7H53.33V43.06H47.26V55.2ZM55.85 55.2V39.7H70.17V43.06H59.23V45.77H68.04V49.13H59.23V55.2Z" />
+    <path
+        android:fillColor="#FFD6FBFF"
+        android:pathData="M33.34 67.6Q33 67.6 32.72 67.43Q32.44 67.27 32.27 66.98Q32.1 66.7 32.1 66.36V65.63H33.28V66.31Q33.28 66.36 33.31 66.39Q33.34 66.42 33.38 66.42H37.21Q37.25 66.42 37.28 66.39Q37.32 66.36 37.32 66.31V61.2H38.5V66.36Q38.5 66.7 38.33 66.98Q38.16 67.27 37.88 67.43Q37.6 67.6 37.26 67.6ZM40.4 67.6V62.44Q40.4 62.1 40.57 61.82Q40.74 61.53 41.02 61.37Q41.3 61.2 41.64 61.2H45.56Q45.9 61.2 46.18 61.37Q46.46 61.53 46.63 61.82Q46.8 62.1 46.8 62.44V67.6H45.62V65.45H41.58V67.6H40.4ZM41.58 64.27H45.62V62.49Q45.62 62.44 45.59 62.41Q45.56 62.38 45.51 62.38H41.69Q41.64 62.38 41.61 62.41Q41.58 62.44 41.58 62.49V64.27ZM53.81 67.6 51.88 65.3H53.42L55.09 67.27V67.6ZM48.71 67.6V61.21H53.86Q54.2 61.21 54.48 61.38Q54.77 61.55 54.94 61.83Q55.11 62.11 55.11 62.45V64.17Q55.11 64.51 54.94 64.79Q54.77 65.07 54.48 65.24Q54.2 65.41 53.86 65.41L49.88 65.41V67.6ZM49.99 64.23H53.81Q53.86 64.23 53.89 64.2Q53.92 64.16 53.92 64.12V62.49Q53.92 62.45 53.89 62.41Q53.86 62.38 53.81 62.38H49.99Q49.94 62.38 49.91 62.41Q49.88 62.45 49.88 62.49V64.12Q49.88 64.16 49.91 64.2Q49.94 64.23 49.99 64.23ZM60.45 67.6 56.74 61.2H58.11L60.98 66.17L63.84 61.2H65.2L61.5 67.6ZM66.61 67.6V61.2H67.77V67.6ZM70.74 67.6Q70.4 67.6 70.11 67.43Q69.83 67.27 69.66 66.98Q69.5 66.7 69.5 66.36V65.87H70.67V66.31Q70.67 66.36 70.7 66.39Q70.73 66.42 70.78 66.42H74.6Q74.65 66.42 74.68 66.39Q74.71 66.36 74.71 66.31V65.1Q74.71 65.05 74.68 65.02Q74.65 64.99 74.6 64.99H70.74Q70.4 64.99 70.11 64.82Q69.83 64.65 69.66 64.37Q69.5 64.1 69.5 63.75V62.44Q69.5 62.1 69.66 61.82Q69.83 61.53 70.11 61.37Q70.4 61.2 70.74 61.2H74.66Q75 61.2 75.28 61.37Q75.56 61.53 75.73 61.82Q75.9 62.1 75.9 62.44V62.93H74.71V62.49Q74.71 62.44 74.68 62.41Q74.65 62.38 74.6 62.38H70.78Q70.73 62.38 70.7 62.41Q70.67 62.44 70.67 62.49V63.7Q70.67 63.75 70.7 63.78Q70.73 63.81 70.78 63.81H74.66Q75 63.81 75.28 63.98Q75.56 64.15 75.73 64.43Q75.9 64.7 75.9 65.05V66.36Q75.9 66.7 75.73 66.98Q75.56 67.27 75.28 67.43Q75 67.6 74.66 67.6Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E600E5FF"
+        android:strokeWidth="0.8"
+        android:strokeLineCap="round"
+        android:pathData="M35,58.2 L49,58.2 M59,58.2 L73,58.2" />
+    <path
+        android:fillColor="#FF00E5FF"
+        android:pathData="M52.9,58.2 a1.1,1.1 0 1,0 2.2,0 a1.1,1.1 0 1,0 -2.2,0" />
 </vector>

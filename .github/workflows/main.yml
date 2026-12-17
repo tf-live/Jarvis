@@ -65,8 +65,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Jarvis V2 - build ${{ github.run_number }}
-          body: "Jarvis versão 2.0.${{ github.run_number }} (voz em tempo real com Gemini 3.8 Live + ativação por \"Hey Jarvis\"). Baixe o Jarvis.apk abaixo e instale por cima da versão anterior."
+          name: TF Jarvis V2 - build ${{ github.run_number }}
+          body: "TF Jarvis versão 2.0.${{ github.run_number }} (voz em tempo real com Gemini 3.8 Live + ativação por \"Hey Jarvis\"). Baixe o Jarvis.apk abaixo e instale por cima da versão anterior."
           files: out/Jarvis.apk
 
       - name: Registrar erro em issue (para correção)
