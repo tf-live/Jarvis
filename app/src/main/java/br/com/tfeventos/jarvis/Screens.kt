@@ -921,24 +921,20 @@ private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onB
             }
         }
 
-        HudPanel("Despertadores e timers") {
-            val context = LocalContext.current
-            val tick by Hub.alarmsTick.collectAsState()
-            val alarms = remember(tick) { Alarms.all(context) }
-            if (alarms.isEmpty()) {
-                Hint("Nenhum ainda. Diga: “${current.wake}, me acorda amanhã às 7” ou “timer de 10 minutos”.")
-            } else {
-                for (a in alarms) {
+        val alarmContext = LocalContext.current
+        val alarmTick by Hub.alarmsTick.collectAsState()
+        val legacyAlarms = remember(alarmTick) { Alarms.all(alarmContext) }
+        if (legacyAlarms.isNotEmpty()) {
+            HudPanel("Despertadores antigos (do app)") {
+                Hint("Criados pela versão anterior, dentro do app. Os novos vão direto para o Relógio da Samsung. Apague estes e peça de novo por voz.")
+                for (a in legacyAlarms) {
                     AlarmRow(
                         a,
-                        onToggle = { on -> Alarms.setEnabled(context, a.id, on) },
-                        onDelete = { Alarms.delete(context, a.id) }
+                        onToggle = { on -> Alarms.setEnabled(alarmContext, a.id, on) },
+                        onDelete = { Alarms.delete(alarmContext, a.id) }
                     )
                 }
             }
-            Hint("Tocam pelo próprio app, em segundo plano, com o som de alarme do aparelho (mesmo com o app fechado). Não aparecem no app Relógio.")
-            if (!perms.exactAlarms) PermRow("Alarmes no horário exato", false, "Permitir", actions.openExactAlarms)
-            if (!perms.fullScreen) PermRow("Tela cheia do despertador", false, "Permitir", actions.openFullScreen)
         }
 
         HudPanel("Permissões") {

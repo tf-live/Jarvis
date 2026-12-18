@@ -421,53 +421,12 @@ class PhoneTools(private val context: Context) {
 
     private suspend fun setTimer(seconds: Int, label: String, clockBefore: String): ToolResult {
         if (seconds !in 1..86400) return ToolResult("Duração inválida para o timer.")
-        if (Alarms.canExact(context)) {
-            // o próprio app conta e toca: nada abre na tela
-            val t = Alarms.createTimer(context, seconds, label)
-            return ToolResult("Timer de ${formatDuration(seconds)} rodando em segundo plano; toca às ${t.time}.")
-        }
-        val timer = Intent(AlarmClock.ACTION_SET_TIMER).apply {
-            putExtra(AlarmClock.EXTRA_LENGTH, seconds)
-            if (label.isNotBlank()) putExtra(AlarmClock.EXTRA_MESSAGE, label)
-            putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_NO_HISTORY)
-        }
-        return try {
-            context.startActivity(timer)
-            closeClock(clockBefore)
-            ToolResult("Timer de ${formatDuration(seconds)} criado." + backgroundNote())
-        } catch (e: ActivityNotFoundException) {
-            ToolResult("Não encontrei um app de relógio que aceite timers.")
-        }
+        return ToolResult(ClockApp.setTimer(context, seconds, label, formatDuration(seconds)))
     }
 
     private suspend fun setAlarm(hour: Int, minute: Int, label: String, clockBefore: String): ToolResult {
         if (hour !in 0..23 || minute !in 0..59) return ToolResult("Horário inválido para o alarme.")
-        if (Alarms.canExact(context)) {
-            // o próprio app agenda e toca: nada abre na tela
-            val a = Alarms.create(context, hour, minute, label)
-            return ToolResult(
-                "Despertador ativado em segundo plano para ${Alarms.dayWord(a.at)} às ${a.time}" +
-                    (if (label.isNotBlank()) " ($label)" else "") + "."
-            )
-        }
-        val alarm = Intent(AlarmClock.ACTION_SET_ALARM).apply {
-            putExtra(AlarmClock.EXTRA_HOUR, hour)
-            putExtra(AlarmClock.EXTRA_MINUTES, minute)
-            if (label.isNotBlank()) putExtra(AlarmClock.EXTRA_MESSAGE, label)
-            putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_NO_HISTORY)
-        }
-        val now = java.util.Calendar.getInstance()
-        val passed = now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE) >= hour * 60 + minute
-        val day = if (passed) "amanhã" else "hoje"
-        return try {
-            context.startActivity(alarm)
-            closeClock(clockBefore)
-            ToolResult("Despertador ativado para $day às " + String.format("%02d:%02d", hour, minute) + "." + backgroundNote())
-        } catch (e: ActivityNotFoundException) {
-            ToolResult("Não encontrei um app de relógio que aceite alarmes.")
-        }
+        return ToolResult(ClockApp.setAlarm(context, hour, minute, label))
     }
 
     // ---------- Internet e bateria ----------

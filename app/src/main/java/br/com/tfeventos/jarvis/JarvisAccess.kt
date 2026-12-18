@@ -108,6 +108,13 @@ class JarvisAccess : AccessibilityService() {
         for (n in all) {
             if (!n.isVisibleToUser) continue
             val label = labelOf(n).replace('\n', ' ')
+            if (n.isCheckable) {
+                // chaves (como a de cada alarme): mostra se está ligada ou desligada
+                val state = if (n.isChecked) "[chave ligada]" else "[chave desligada]"
+                val line = if (label.isEmpty()) state else "$state $label"
+                sb.append(line).append('\n')
+                continue
+            }
             if (label.isEmpty()) continue
             val tag = when {
                 n.isEditable -> "[campo] "
@@ -241,6 +248,23 @@ class JarvisAccess : AccessibilityService() {
             }
         }
         return SwitchResult.NOT_FOUND
+    }
+
+    /** Pressiona e segura a linha cujo texto bate com [matcher] (ex.: para selecionar e excluir um alarme). */
+    fun longPressRow(pkg: String?, matcher: (String) -> Boolean): Boolean {
+        val root = appRoot(pkg) ?: return false
+        val all = ArrayList<AccessibilityNodeInfo>()
+        collect(root, all)
+        for (hit in all.filter { it.isVisibleToUser && matcher(labelOf(it)) }) {
+            var n: AccessibilityNodeInfo? = hit
+            var hops = 0
+            while (n != null && hops < 6) {
+                if (n.isLongClickable && n.isEnabled) return n.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
+                n = n.parent
+                hops++
+            }
+        }
+        return false
     }
 
     /** Liga/desliga todas as chaves visíveis (ex.: todos os alarmes). Devolve quantas mudaram. */

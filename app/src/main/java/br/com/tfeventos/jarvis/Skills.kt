@@ -118,7 +118,7 @@ class Skills(private val context: Context) {
         ),
         Def(
             "alarm_control",
-            "Mexe nos despertadores e timers já criados, em segundo plano: desativar, reativar, apagar ou listar (pelo horário ou todos), parar o que está tocando, soneca e cancelar timers.",
+            "Mexe nos despertadores e timers do app Relógio, escondido (sem aparecer na tela): desativar, reativar, apagar ou listar (pelo horário ou todos), parar o que está tocando, soneca e cancelar o timer.",
             JSONObject()
                 .put(
                     "action",
@@ -438,142 +438,36 @@ class Skills(private val context: Context) {
     }
 
     private suspend fun alarmControl(action: String, hour: Int, minute: Int, all: Boolean): ToolResult {
-        // 1) os despertadores do próprio app: tudo em segundo plano
-        val mine = Alarms.all(context)
-        val m0 = minute.coerceIn(0, 59)
+        val m = minute.coerceIn(0, 59)
+        // despertadores antigos, criados pelo próprio app na build 11 (só se ainda existirem)
+        val legacy = Alarms.all(context)
         when (action) {
-            "list" -> {
-                if (mine.isEmpty()) return ToolResult("Nenhum despertador ou timer criado pelo app.")
-                return ToolResult(
-                    "Despertadores e timers: " + mine.joinToString("; ") {
-                        (if (it.timer) "timer até ${it.time}" else "${it.time} (${Alarms.dayWord(it.at)})") +
-                            (if (it.label.isNotBlank() && !it.timer) " ${it.label}" else "") +
-                            (if (it.enabled) " ativo" else " desativado")
-                    }
-                )
-            }
             "stop_ringing" -> {
-                val n = Alarms.stopAll(context)
-                if (n > 0) return ToolResult("Despertador desligado.")
+                if (Alarms.stopAll(context) > 0) return ToolResult("Despertador desligado.")
+                return ToolResult(ClockApp.stopRinging(context, false))
             }
             "snooze" -> {
                 val id = Alarms.ringing(context).firstOrNull()
                 if (id != null && Alarms.snooze(context, id)) return ToolResult("Soneca de 5 minutos.")
+                return ToolResult(ClockApp.stopRinging(context, true))
             }
             "cancel_timer" -> {
-                val timers = mine.filter { it.timer }
-                if (timers.isEmpty()) return ToolResult("Não há timer rodando.")
-                for (t in timers) Alarms.delete(context, t.id)
-                return ToolResult(if (timers.size == 1) "Timer cancelado." else "${timers.size} timers cancelados.")
+                for (t in legacy.filter { it.timer }) Alarms.delete(context, t.id)
+                return ToolResult(ClockApp.cancelTimer(context))
             }
+            "list" -> return ToolResult(ClockApp.listAlarms(context))
             "off", "on", "delete" -> {
-                val targets = mine.filter { !it.timer && (all || (it.hour == hour && it.minute == m0)) }
-                if (targets.isNotEmpty()) {
-                    for (t in targets) {
-                        if (action == "delete") Alarms.delete(context, t.id) else Alarms.setEnabled(context, t.id, action == "on")
-                    }
-                    val done = when (action) {
-                        "delete" -> "apagado"
-                        "on" -> "ativado"
-                        else -> "desativado"
-                    }
-                    return ToolResult(
-                        if (targets.size == 1) "Despertador das ${targets[0].time} $done."
-                        else "${targets.size} despertadores ${done}s."
-                    )
+                if (!all && hour !in 0..23) return ToolResult("Qual é o horário do despertador?")
+                for (a in legacy.filter { !it.timer && (all || (it.hour == hour && it.minute == m)) }) {
+                    if (action == "delete" || action == "off") Alarms.delete(context, a.id) else Alarms.setEnabled(context, a.id, true)
                 }
-                if (action == "delete") return ToolResult("Não achei esse despertador entre os criados pelo app.")
+                return ToolResult(
+                    if (action == "delete") ClockApp.deleteAlarm(context, hour, m)
+                    else ClockApp.switchAlarm(context, hour, m, all, action == "on")
+                )
             }
         }
-        // 2) alarmes antigos, criados no app Relógio: só dá abrindo o Relógio rapidinho
-        if (action == "stop_ringing" || action == "snooze") {
-            val snooze = action == "snooze"
-            try {
-                start(Intent(if (snooze) AlarmClock.ACTION_SNOOZE_ALARM else AlarmClock.ACTION_DISMISS_ALARM))
-                return ToolResult(if (snooze) "Alarme adiado (soneca)." else "Alarme desligado.")
-            } catch (e: ActivityNotFoundException) {
-                val access = JarvisAccess.instance ?: return ToolResult("O relógio não aceitou o comando; ele precisa tocar no alarme.")
-                val labels = if (snooze) listOf("Soneca", "Adiar", "Snooze") else listOf("Dispensar", "Parar", "Desligar", "Dismiss", "Stop")
-                val ok = withContext(Dispatchers.Default) { access.clickInPackage(null, emptyList(), labels) }
-                return ToolResult(if (ok) "Pronto." else "Não achei o botão do alarme na tela.")
-            }
-        }
-        val on = action == "on"
-        val m = minute.coerceIn(0, 59)
-        if (!all && hour !in 0..23) return ToolResult("Qual é o horário do alarme?")
-        val what = if (all) "todos os alarmes" else "o alarme das " + String.format(Locale.US, "%02d:%02d", hour, m)
-        val verb = if (on) "ativado" else "desativado"
-        val access = JarvisAccess.instance
-        if (access == null) {
-            // sem a Acessibilidade: usa o pedido oficial do Android (o relógio pode pedir confirmação na tela)
-            if (!on) {
-                val dismiss = Intent(AlarmClock.ACTION_DISMISS_ALARM).apply {
-                    if (all) {
-                        putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, AlarmClock.ALARM_SEARCH_MODE_ALL)
-                    } else {
-                        putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, AlarmClock.ALARM_SEARCH_MODE_TIME)
-                        putExtra(AlarmClock.EXTRA_HOUR, hour)
-                        putExtra(AlarmClock.EXTRA_MINUTES, m)
-                        putExtra(AlarmClock.EXTRA_IS_PM, hour >= 12)
-                    }
-                }
-                try {
-                    start(dismiss)
-                    return ToolResult("Pedi ao Relógio para desativar $what; ele pode pedir confirmação na tela. Com a Acessibilidade do app ligada, eu desativo direto.")
-                } catch (e: ActivityNotFoundException) {
-                    // segue para abrir a lista
-                }
-            }
-            start(Intent(AlarmClock.ACTION_SHOW_ALARMS))
-            return ToolResult("Abri a lista de alarmes; falta tocar na chave de $what. Com a Acessibilidade do app ligada, eu faço isso sozinho.")
-        }
-
-        val before = withContext(Dispatchers.Default) { access.foregroundPackage() }
-        start(Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
-        var clock = ""
-        for (i in 0 until 15) {
-            delay(300)
-            val fg = withContext(Dispatchers.Default) { access.foregroundPackage() }
-            if (isClock(fg)) {
-                clock = fg
-                break
-            }
-        }
-        if (clock.isEmpty()) return ToolResult("Abri o Relógio, mas não consegui ver a lista de alarmes.")
-        delay(600)
-
-        val text = if (all) {
-            val n = withContext(Dispatchers.Default) { access.switchAll(clock, on) }
-            if (n > 0) "$n alarme(s) $verb(s)." else "Nenhum alarme precisou mudar."
-        } else {
-            val h12 = if (hour % 12 == 0) 12 else hour % 12
-            val patterns = ArrayList<Regex>()
-            patterns.add(timeRegex(hour, m))
-            if (h12 != hour) patterns.add(timeRegex(h12, m))
-            var result = SwitchResult.NOT_FOUND
-            loop@ for (attempt in 0 until 4) {
-                for (p in patterns) {
-                    result = withContext(Dispatchers.Default) { access.switchInRow(clock, { t -> p.containsMatchIn(t) }, on) }
-                    if (result != SwitchResult.NOT_FOUND) break@loop
-                }
-                withContext(Dispatchers.Default) { access.scroll(true) }
-                delay(500)
-            }
-            when (result) {
-                SwitchResult.CHANGED -> "Alarme das " + String.format(Locale.US, "%02d:%02d", hour, m) + " $verb."
-                SwitchResult.ALREADY -> "O alarme das " + String.format(Locale.US, "%02d:%02d", hour, m) + " já estava $verb."
-                SwitchResult.FAILED -> "Achei o alarme, mas a chave não respondeu. Peça para ele conferir no Relógio."
-                SwitchResult.NOT_FOUND -> "Não achei nenhum alarme às " + String.format(Locale.US, "%02d:%02d", hour, m) + " no Relógio."
-            }
-        }
-        // volta para onde ele estava
-        delay(500)
-        if (!isClock(before)) {
-            if (isClock(withContext(Dispatchers.Default) { access.foregroundPackage() })) access.back()
-            delay(450)
-            if (isClock(withContext(Dispatchers.Default) { access.foregroundPackage() })) access.back()
-        }
-        return ToolResult(text)
+        return ToolResult("Ação de despertador desconhecida: $action")
     }
 
     // ---------- Contatos, ligações e mensagens ----------
