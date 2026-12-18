@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.provider.Settings
@@ -116,6 +117,16 @@ class Skills(private val context: Context) {
             listOf("title", "start"), true
         ),
         Def(
+            "alarm_control",
+            "Mexe em alarmes já criados no app Relógio: desativar (off) ou reativar (on) um alarme pelo horário, ou todos; parar o alarme que está tocando (stop_ringing) ou adiar (snooze).",
+            JSONObject()
+                .put("action", enumProp("off = desativar, on = reativar, stop_ringing = parar o que está tocando, snooze = soneca.", listOf("off", "on", "stop_ringing", "snooze")))
+                .put("hour", prop("integer", "Hora do alarme, de 0 a 23 (para off/on de um alarme)."))
+                .put("minute", prop("integer", "Minutos do alarme, de 0 a 59."))
+                .put("all", prop("boolean", "true para todos os alarmes.")),
+            listOf("action"), true
+        ),
+        Def(
             "read_screen",
             "Lê o texto e os botões que estão na tela do app aberto agora. Use para operar apps e conferir o resultado de uma ação.",
             JSONObject(), emptyList(), true
@@ -218,6 +229,7 @@ class Skills(private val context: Context) {
         "send_sms" -> sendSms(args.text("contact"), args.text("message"))
         "agenda" -> agenda(args.optInt("days", 1), args.optBoolean("from_tomorrow", false))
         "create_event" -> createEvent(args.text("title"), args.text("start"), args.optInt("duration_minutes", 60), args.text("location"))
+        "alarm_control" -> alarmControl(args.text("action"), args.optInt("hour", -1), args.optInt("minute", 0), args.optBoolean("all", false))
         "read_screen" -> readScreen()
         "tap_on_screen" -> withAccess { it.tap(args.text("target")) }
         "type_text" -> withAccess { it.typeText(args.text("text"), args.optBoolean("submit", false)) }
@@ -407,6 +419,107 @@ class Skills(private val context: Context) {
         val (pkg, text) = withContext(Dispatchers.Default) { access.foregroundPackage() to access.screenText(null, 3500) }
         return if (text.isBlank()) ToolResult("Não há texto legível na tela agora ($pkg).")
         else ToolResult("Tela do app $pkg:\n$text")
+    }
+
+    // ---------- Alarmes já criados ----------
+
+    private fun isClock(pkg: String): Boolean = pkg.contains("clock", ignoreCase = true) || pkg.contains("alarm", ignoreCase = true)
+
+    /** Reconhece o horário na tela do Relógio: "09:00", "9:00", "21:00" (e "9:00" no formato de 12 horas). */
+    private fun timeRegex(hour: Int, minute: Int): Regex {
+        val mm = String.format(Locale.US, "%02d", minute)
+        return Regex("(^|[^0-9])0?$hour[:hH]$mm([^0-9]|$)")
+    }
+
+    private suspend fun alarmControl(action: String, hour: Int, minute: Int, all: Boolean): ToolResult {
+        if (action == "stop_ringing" || action == "snooze") {
+            val snooze = action == "snooze"
+            try {
+                start(Intent(if (snooze) AlarmClock.ACTION_SNOOZE_ALARM else AlarmClock.ACTION_DISMISS_ALARM))
+                return ToolResult(if (snooze) "Alarme adiado (soneca)." else "Alarme desligado.")
+            } catch (e: ActivityNotFoundException) {
+                val access = JarvisAccess.instance ?: return ToolResult("O relógio não aceitou o comando; ele precisa tocar no alarme.")
+                val labels = if (snooze) listOf("Soneca", "Adiar", "Snooze") else listOf("Dispensar", "Parar", "Desligar", "Dismiss", "Stop")
+                val ok = withContext(Dispatchers.Default) { access.clickInPackage(null, emptyList(), labels) }
+                return ToolResult(if (ok) "Pronto." else "Não achei o botão do alarme na tela.")
+            }
+        }
+        val on = action == "on"
+        val m = minute.coerceIn(0, 59)
+        if (!all && hour !in 0..23) return ToolResult("Qual é o horário do alarme?")
+        val what = if (all) "todos os alarmes" else "o alarme das " + String.format(Locale.US, "%02d:%02d", hour, m)
+        val verb = if (on) "ativado" else "desativado"
+        val access = JarvisAccess.instance
+        if (access == null) {
+            // sem a Acessibilidade: usa o pedido oficial do Android (o relógio pode pedir confirmação na tela)
+            if (!on) {
+                val dismiss = Intent(AlarmClock.ACTION_DISMISS_ALARM).apply {
+                    if (all) {
+                        putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, AlarmClock.ALARM_SEARCH_MODE_ALL)
+                    } else {
+                        putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, AlarmClock.ALARM_SEARCH_MODE_TIME)
+                        putExtra(AlarmClock.EXTRA_HOUR, hour)
+                        putExtra(AlarmClock.EXTRA_MINUTES, m)
+                        putExtra(AlarmClock.EXTRA_IS_PM, hour >= 12)
+                    }
+                }
+                try {
+                    start(dismiss)
+                    return ToolResult("Pedi ao Relógio para desativar $what; ele pode pedir confirmação na tela. Com a Acessibilidade do app ligada, eu desativo direto.")
+                } catch (e: ActivityNotFoundException) {
+                    // segue para abrir a lista
+                }
+            }
+            start(Intent(AlarmClock.ACTION_SHOW_ALARMS))
+            return ToolResult("Abri a lista de alarmes; falta tocar na chave de $what. Com a Acessibilidade do app ligada, eu faço isso sozinho.")
+        }
+
+        val before = withContext(Dispatchers.Default) { access.foregroundPackage() }
+        start(Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        var clock = ""
+        for (i in 0 until 15) {
+            delay(300)
+            val fg = withContext(Dispatchers.Default) { access.foregroundPackage() }
+            if (isClock(fg)) {
+                clock = fg
+                break
+            }
+        }
+        if (clock.isEmpty()) return ToolResult("Abri o Relógio, mas não consegui ver a lista de alarmes.")
+        delay(600)
+
+        val text = if (all) {
+            val n = withContext(Dispatchers.Default) { access.switchAll(clock, on) }
+            if (n > 0) "$n alarme(s) $verb(s)." else "Nenhum alarme precisou mudar."
+        } else {
+            val h12 = if (hour % 12 == 0) 12 else hour % 12
+            val patterns = ArrayList<Regex>()
+            patterns.add(timeRegex(hour, m))
+            if (h12 != hour) patterns.add(timeRegex(h12, m))
+            var result = SwitchResult.NOT_FOUND
+            loop@ for (attempt in 0 until 4) {
+                for (p in patterns) {
+                    result = withContext(Dispatchers.Default) { access.switchInRow(clock, { t -> p.containsMatchIn(t) }, on) }
+                    if (result != SwitchResult.NOT_FOUND) break@loop
+                }
+                withContext(Dispatchers.Default) { access.scroll(true) }
+                delay(500)
+            }
+            when (result) {
+                SwitchResult.CHANGED -> "Alarme das " + String.format(Locale.US, "%02d:%02d", hour, m) + " $verb."
+                SwitchResult.ALREADY -> "O alarme das " + String.format(Locale.US, "%02d:%02d", hour, m) + " já estava $verb."
+                SwitchResult.FAILED -> "Achei o alarme, mas a chave não respondeu. Peça para ele conferir no Relógio."
+                SwitchResult.NOT_FOUND -> "Não achei nenhum alarme às " + String.format(Locale.US, "%02d:%02d", hour, m) + " no Relógio."
+            }
+        }
+        // volta para onde ele estava
+        delay(500)
+        if (!isClock(before)) {
+            if (isClock(withContext(Dispatchers.Default) { access.foregroundPackage() })) access.back()
+            delay(450)
+            if (isClock(withContext(Dispatchers.Default) { access.foregroundPackage() })) access.back()
+        }
+        return ToolResult(text)
     }
 
     // ---------- Contatos, ligações e mensagens ----------

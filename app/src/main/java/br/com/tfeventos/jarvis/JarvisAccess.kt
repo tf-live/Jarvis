@@ -14,6 +14,9 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import java.text.Normalizer
 
+/** Resultado ao ligar/desligar a chave de uma linha (ex.: um alarme na lista do Relógio). */
+enum class SwitchResult { CHANGED, ALREADY, FAILED, NOT_FOUND }
+
 /**
  * "Acesso total aos apps": com a Acessibilidade ligada, o TF Jarvis consegue ler o que está na tela
  * de qualquer app (ex.: tempo e distância no Waze) e tocar nos botões (ex.: enviar no WhatsApp).
@@ -202,6 +205,53 @@ class JarvisAccess : AccessibilityService() {
     }
 
     fun back(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
+
+    private fun checkables(n: AccessibilityNodeInfo, out: MutableList<AccessibilityNodeInfo>, depth: Int = 0) {
+        if (depth > 8 || out.size > 60) return
+        if (n.isCheckable && n.isVisibleToUser) out.add(n)
+        for (i in 0 until n.childCount) {
+            val c = try {
+                n.getChild(i)
+            } catch (e: Exception) {
+                null
+            } ?: continue
+            checkables(c, out, depth + 1)
+        }
+    }
+
+    /** Acha a linha cujo texto bate com [matcher] (ex.: "09:00") e liga/desliga a chave dela. */
+    fun switchInRow(pkg: String?, matcher: (String) -> Boolean, on: Boolean): SwitchResult {
+        val root = appRoot(pkg) ?: return SwitchResult.NOT_FOUND
+        val all = ArrayList<AccessibilityNodeInfo>()
+        collect(root, all)
+        for (hit in all.filter { it.isVisibleToUser && matcher(labelOf(it)) }) {
+            var row: AccessibilityNodeInfo? = hit
+            var hops = 0
+            while (row != null && hops < 7) {
+                val found = ArrayList<AccessibilityNodeInfo>()
+                checkables(row, found)
+                if (found.size == 1) {
+                    val sw = found[0]
+                    if (sw.isChecked == on) return SwitchResult.ALREADY
+                    return if (click(sw)) SwitchResult.CHANGED else SwitchResult.FAILED
+                }
+                if (found.size > 1) break // subiu demais: já é a lista inteira
+                row = row.parent
+                hops++
+            }
+        }
+        return SwitchResult.NOT_FOUND
+    }
+
+    /** Liga/desliga todas as chaves visíveis (ex.: todos os alarmes). Devolve quantas mudaram. */
+    fun switchAll(pkg: String?, on: Boolean): Int {
+        val root = appRoot(pkg) ?: return 0
+        val found = ArrayList<AccessibilityNodeInfo>()
+        checkables(root, found)
+        var changed = 0
+        for (sw in found) if (sw.isChecked != on && click(sw)) changed++
+        return changed
+    }
 
     /** Rola a lista principal da tela. */
     fun scroll(forward: Boolean): String {
