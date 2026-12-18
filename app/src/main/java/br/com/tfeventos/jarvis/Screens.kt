@@ -842,7 +842,9 @@ private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onB
                 flash = it
                 prefs.flashOnWake = it
             }
-            Hint("A barra e a tela acesa precisam da permissão “Aparecer sobre outros apps” (em Permissões, abaixo).")
+            if (!perms.overlay) PermRow("Aparecer sobre outros apps (para a barra)", false, "Ativar", actions.openOverlay)
+            if (!perms.fullScreen) PermRow("Mostrar sobre a tela bloqueada", false, "Permitir", actions.openFullScreen)
+            Hint("Se a barra não aparecer, confira estas duas permissões. Sem elas, aparece pelo menos um aviso “Ouvindo…” no topo da tela.")
         }
 
         HudPanel("Conversa") {

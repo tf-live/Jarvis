@@ -640,6 +640,7 @@ class JarvisService : Service() {
     private fun endLive(error: String?, keepAlive: Boolean = false) {
         if (engine != Engine.LIVE) return
         pill.hide()
+        clearHeardNotice()
         main.removeCallbacks(ticker)
         sessionToken++
         session?.close()
@@ -817,24 +818,83 @@ class JarvisService : Service() {
         if (locked || screenOff) {
             if (prefs.wakeScreen) {
                 wakeScreen()
-                try {
-                    startActivity(
-                        Intent(this, LockPillActivity::class.java)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
-                    )
-                } catch (e: Exception) {
-                    // sem permissão para abrir telas em segundo plano: fica a tela acesa com a notificação
-                }
+                showLockPill()
             }
             if (!locked) showPill()
-        } else {
-            showPill()
+        } else if (!showPill()) {
+            // sem a permissão "Aparecer sobre outros apps": pelo menos um aviso no topo da tela
+            heardNotice(fullScreen = false)
         }
     }
 
-    private fun showPill() {
-        if (!prefs.overlayHud || Hub.uiVisible || engine != Engine.LIVE) return
-        pill.show(onTap = { openApp() }, onDismiss = { endLive(null) })
+    /** Tela bloqueada/apagada: acende e mostra a barra por cima da tela de bloqueio. */
+    private fun showLockPill() {
+        val intent = Intent(this, LockPillActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        try {
+            startActivity(intent)
+        } catch (e: Exception) {
+            // o Android pode bloquear; a notificação de tela cheia abaixo cobre esse caso
+        }
+        // o jeito oficial do Android para aparecer sobre a tela bloqueada (como uma ligação chegando)
+        heardNotice(fullScreen = true)
+    }
+
+    private fun heardNotice(fullScreen: Boolean) {
+        try {
+            val nm = getSystemService(NotificationManager::class.java)
+            if (nm != null && nm.getNotificationChannel(HEARD_CHANNEL) == null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(HEARD_CHANNEL, "Sinal de que ouviu", NotificationManager.IMPORTANCE_HIGH).apply {
+                        description = "Aparece quando o assistente ouve o nome de ativação"
+                        setSound(null, null)
+                        enableVibration(false)
+                        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    }
+                )
+            }
+            val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            val lock = PendingIntent.getActivity(
+                this, 77,
+                Intent(this, LockPillActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                flags
+            )
+            val app = PendingIntent.getActivity(
+                this, 78,
+                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                flags
+            )
+            val names = Hub.names.value
+            val builder = NotificationCompat.Builder(this, HEARD_CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_jarvis)
+                .setContentTitle(names.title)
+                .setContentText("Ouvindo…")
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setSilent(true)
+                .setAutoCancel(true)
+                .setTimeoutAfter(20000)
+                .setContentIntent(if (fullScreen) lock else app)
+            if (fullScreen) builder.setFullScreenIntent(lock, true)
+            NotificationManagerCompat.from(this).notify(HEARD_ID, builder.build())
+        } catch (e: Exception) {
+            // sem permissão de notificação
+        }
+    }
+
+    private fun clearHeardNotice() {
+        try {
+            NotificationManagerCompat.from(this).cancel(HEARD_ID)
+        } catch (e: Exception) {
+            // ignora
+        }
+    }
+
+    /** true = a barra está na tela (ou não precisa dela agora). */
+    private fun showPill(): Boolean {
+        if (!prefs.overlayHud || Hub.uiVisible || engine != Engine.LIVE) return true
+        return pill.show(onTap = { openApp() }, onDismiss = { endLive(null) })
     }
 
     private fun openApp() {
@@ -942,6 +1002,8 @@ class JarvisService : Service() {
         const val ACTION_REFRESH = "br.com.tfeventos.jarvis.REFRESH"
         const val ACTION_STOP = "br.com.tfeventos.jarvis.STOP"
         const val ACTION_PILL = "br.com.tfeventos.jarvis.PILL"
+        private const val HEARD_CHANNEL = "ouvindo"
+        private const val HEARD_ID = 43
         const val EXTRA_TEXT = "text"
 
         private const val CHANNEL = "jarvis"

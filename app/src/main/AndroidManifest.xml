@@ -41,6 +41,7 @@
         </intent>
         <package android:name="com.spotify.music" />
         <package android:name="com.waze" />
+        <package android:name="com.google.android.calendar" />
         <package android:name="com.google.android.apps.maps" />
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />

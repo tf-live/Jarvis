@@ -620,6 +620,8 @@ class Skills(private val context: Context) {
         val dayUtc = SimpleDateFormat("EEE dd/MM", PT).apply { timeZone = TimeZone.getTimeZone("UTC") }
         val hour = SimpleDateFormat("HH:mm", PT)
         val items = ArrayList<String>()
+        val google = googleCalendarIds()
+        val selection = if (google.isNotEmpty()) CalendarContract.Instances.CALENDAR_ID + " IN (" + google.joinToString(",") + ")" else null
         context.contentResolver.query(
             builder.build(),
             arrayOf(
@@ -629,7 +631,7 @@ class Skills(private val context: Context) {
                 CalendarContract.Instances.ALL_DAY,
                 CalendarContract.Instances.EVENT_LOCATION
             ),
-            null, null, CalendarContract.Instances.BEGIN + " ASC"
+            selection, null, CalendarContract.Instances.BEGIN + " ASC"
         )?.use { c ->
             while (c.moveToNext() && items.size < 30) {
                 val title = c.getString(0)?.ifBlank { null } ?: "(sem título)"
@@ -642,8 +644,9 @@ class Skills(private val context: Context) {
                 items.add("$whenText: $title" + if (loc.isNotBlank()) " ($loc)" else "")
             }
         }
-        return if (items.isEmpty()) ToolResult("Nenhum compromisso nesse período.")
-        else ToolResult("Compromissos: " + items.joinToString("; "))
+        val source = if (google.isNotEmpty()) "na Google Agenda" else "na agenda do aparelho (não achei conta Google)"
+        return if (items.isEmpty()) ToolResult("Nenhum compromisso $source nesse período.")
+        else ToolResult("Compromissos $source: " + items.joinToString("; "))
     }
 
     private fun parseStart(s: String): Long? {
@@ -660,8 +663,11 @@ class Skills(private val context: Context) {
         return null
     }
 
-    private fun primaryCalendar(): Long? {
-        var best: Long? = null
+    private class Cal(val id: Long, val account: String, val google: Boolean)
+
+    /** Agenda onde criar: a principal da conta Google (Google Agenda). Só usa outra se não houver conta Google. */
+    private fun primaryCalendar(): Cal? {
+        var best: Cal? = null
         var bestScore = -1
         context.contentResolver.query(
             CalendarContract.Calendars.CONTENT_URI,
@@ -670,22 +676,39 @@ class Skills(private val context: Context) {
                 CalendarContract.Calendars.IS_PRIMARY,
                 CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
                 CalendarContract.Calendars.ACCOUNT_TYPE,
-                CalendarContract.Calendars.VISIBLE
+                CalendarContract.Calendars.VISIBLE,
+                CalendarContract.Calendars.ACCOUNT_NAME,
+                CalendarContract.Calendars.OWNER_ACCOUNT
             ),
             null, null, null
         )?.use { c ->
             while (c.moveToNext()) {
                 if (c.getInt(2) < CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR) continue
-                val score = (if (c.getInt(1) == 1) 4 else 0) +
-                    (if (c.getString(3) == "com.google") 2 else 0) +
-                    (if (c.getInt(4) == 1) 1 else 0)
+                val google = c.getString(3) == GOOGLE
+                val account = c.getString(5).orEmpty()
+                val main = account.isNotEmpty() && account.equals(c.getString(6).orEmpty(), ignoreCase = true)
+                val score = (if (google) 100 else 0) + (if (main) 8 else 0) +
+                    (if (c.getInt(1) == 1) 4 else 0) + (if (c.getInt(4) == 1) 1 else 0)
                 if (score > bestScore) {
                     bestScore = score
-                    best = c.getLong(0)
+                    best = Cal(c.getLong(0), account, google)
                 }
             }
         }
         return best
+    }
+
+    /** Agendas da conta Google (para ler só a Google Agenda). */
+    private fun googleCalendarIds(): List<Long> {
+        val ids = ArrayList<Long>()
+        context.contentResolver.query(
+            CalendarContract.Calendars.CONTENT_URI,
+            arrayOf(CalendarContract.Calendars._ID, CalendarContract.Calendars.ACCOUNT_TYPE, CalendarContract.Calendars.VISIBLE),
+            null, null, null
+        )?.use { c ->
+            while (c.moveToNext()) if (c.getString(1) == GOOGLE && c.getInt(2) == 1) ids.add(c.getLong(0))
+        }
+        return ids
     }
 
     private fun createEvent(title: String, startText: String, minutes: Int, location: String): ToolResult {
@@ -695,10 +718,10 @@ class Skills(private val context: Context) {
         val end = begin + duration * 60_000L
         val label = SimpleDateFormat("EEEE, dd/MM 'às' HH:mm", PT).format(Date(begin))
         if (has(Manifest.permission.WRITE_CALENDAR) && has(Manifest.permission.READ_CALENDAR)) {
-            val calendarId = primaryCalendar()
-            if (calendarId != null) {
+            val cal = primaryCalendar()
+            if (cal != null) {
                 val values = ContentValues().apply {
-                    put(CalendarContract.Events.CALENDAR_ID, calendarId)
+                    put(CalendarContract.Events.CALENDAR_ID, cal.id)
                     put(CalendarContract.Events.TITLE, title)
                     put(CalendarContract.Events.DTSTART, begin)
                     put(CalendarContract.Events.DTEND, end)
@@ -720,12 +743,15 @@ class Skills(private val context: Context) {
                     } catch (e: Exception) {
                         // o evento já foi criado
                     }
-                    return ToolResult("Compromisso criado: $title, $label, $duration minutos, com lembrete 15 minutos antes.")
+                    val where = if (cal.google) "na Google Agenda (${cal.account})" else "na agenda do aparelho (não achei conta Google)"
+                    return ToolResult("Compromisso criado $where: $title, $label, $duration minutos, com lembrete 15 minutos antes.")
                 }
             }
         }
+        val insert = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+        if (installed("com.google.android.calendar")) insert.setPackage("com.google.android.calendar")
         start(
-            Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+            insert
                 .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
                 .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
                 .putExtra(CalendarContract.Events.TITLE, title)
@@ -790,6 +816,7 @@ class Skills(private val context: Context) {
 
     companion object {
         private const val WAZE = "com.waze"
+        private const val GOOGLE = "com.google"
         private const val MAPS = "com.google.android.apps.maps"
         private val GO_LABELS = listOf("Ir agora", "Ir", "Go now", "Go", "Iniciar", "Iniciar navegação", "Partiu")
         private val SEARCH_MODELS = listOf("gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest")
