@@ -699,7 +699,6 @@ private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onB
         prefs.identity = id
         prefs.voice = Prefs.defaultVoice(id)
         voice = prefs.voice
-        prefs.wakeModel = Prefs.defaultWake(id)
         wakeModel = prefs.wakeModel
         actions.identityChanged()
     }
@@ -806,12 +805,10 @@ private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onB
                 wake = it
                 actions.setWake(it)
             }
-            Hint("Nome de ativação deste aparelho")
+            Hint("Nome de ativação deste aparelho: quem você chama é quem responde (nome, voz e jeito de falar mudam junto).")
             for (option in WakeWord.OPTIONS) {
                 VoiceRow(option.phrase, option.note, wakeModel == option.id) {
-                    wakeModel = option.id
-                    prefs.wakeModel = option.id
-                    actions.wakeChanged()
+                    chooseIdentity(Identity.forWake(option.id).ordinal)
                 }
             }
             Hint("Use um nome diferente em cada aparelho para não ativar todos de uma vez.")

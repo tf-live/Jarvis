@@ -46,6 +46,9 @@ enum class Identity(
 
     companion object {
         fun of(id: Int): Identity = values().getOrElse(id) { JARVIS }
+
+        /** Quem atende a cada palavra de ativação. */
+        fun forWake(wakeId: String): Identity = values().firstOrNull { it.defaultWake == wakeId } ?: JARVIS
     }
 }
 

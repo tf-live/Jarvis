@@ -67,10 +67,12 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("wake_enabled", false)
         set(value) = putBool("wake_enabled", value)
 
-    /** Palavra de ativação deste aparelho (hey_jarvis, hey_friday, alfred). */
-    var wakeModel: String
-        get() = str("wake_model", defaultWake(identity))
-        set(value) = putStr("wake_model", value)
+    /**
+     * Palavra de ativação deste aparelho: é sempre a da identidade
+     * ("Hey Jarvis" chama o Jarvis, "Hey Friday" a Friday, "Alfred" o Alfred).
+     */
+    val wakeModel: String
+        get() = defaultWake(identity)
 
     /** 0 = baixa, 1 = normal, 2 = alta */
     var wakeSensitivity: Int

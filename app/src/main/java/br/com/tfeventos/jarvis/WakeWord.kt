@@ -88,9 +88,9 @@ class WakeWord(context: Context, keywordAsset: String) : Closeable {
     companion object {
         /** Palavras de ativação: cada aparelho pode usar uma diferente para não acordarem todos juntos. */
         val OPTIONS = listOf(
-            Option("hey_jarvis", "Hey Jarvis", "oww/hey_jarvis_v0.1.tflite", "Oficial do openWakeWord · a mais precisa"),
-            Option("hey_friday", "Hey Friday", "oww/hey_friday.tflite", "A Sexta-Feira dos filmes · diga “rêi fraidêi”"),
-            Option("alfred", "Alfred", "oww/alfred.tflite", "Estilo mordomo · diga “álfred”")
+            Option("hey_jarvis", "Hey Jarvis", "oww/hey_jarvis_v0.1.tflite", "Quem responde é o J.A.R.V.I.S. · a mais precisa"),
+            Option("hey_friday", "Hey Friday", "oww/hey_friday.tflite", "Quem responde é a F.R.I.D.A.Y. · diga “rêi fraidêi”"),
+            Option("alfred", "Alfred", "oww/alfred.tflite", "Quem responde é o A.L.F.R.E.D. · diga “álfred”")
         )
 
         fun option(id: String): Option = OPTIONS.firstOrNull { it.id == id } ?: OPTIONS[0]
