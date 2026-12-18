@@ -19,6 +19,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -46,6 +48,7 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        Hub.refreshNames(prefs)
         refreshPerms()
 
         val actions = Actions(
@@ -59,6 +62,34 @@ class MainActivity : ComponentActivity() {
                 if (Hub.serviceOn.value) command(JarvisService.ACTION_REFRESH)
             },
             testVoice = { if (ensureMic(false)) command(JarvisService.ACTION_TEST) },
+            voiceChanged = {
+                // conversa retomada mantém a voz antiga: a próxima começa do zero, já com a voz nova
+                prefs.forgetConversation()
+            },
+            identityChanged = {
+                prefs.forgetConversation()
+                Hub.refreshNames(prefs)
+                if (Hub.serviceOn.value) command(JarvisService.ACTION_REFRESH)
+            },
+            wakeChanged = {
+                Hub.refreshNames(prefs)
+                if (Hub.serviceOn.value) command(JarvisService.ACTION_REFRESH)
+            },
+            askContacts = {
+                permLauncher.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE))
+            },
+            askCalendar = {
+                permLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR))
+            },
+            openAccessibility = { openAccessibility() },
+            openAppInfo = { openAppSettingsScreen(Settings.ACTION_APPLICATION_DETAILS_SETTINGS) },
+            testVmix = {
+                Hub.notice.value = "Testando o vMix…"
+                lifecycleScope.launch { Hub.notice.value = Vmix.status(prefs.vmixHost) }
+            },
+            runRoutine = { name ->
+                if (ensureMic(false)) command(JarvisService.ACTION_TEXT, "Execute a rotina \"$name\".")
+            },
             newChat = {
                 prefs.forgetConversation()
                 Hub.clearConversation()
@@ -89,10 +120,14 @@ class MainActivity : ComponentActivity() {
         Hub.uiVisible = true
         refreshPerms()
         if (prefs.wakeEnabled && perms.mic && !Hub.serviceOn.value) command(JarvisService.ACTION_START)
+        // com o app aberto, a barra flutuante some
+        if (Hub.isLive && Hub.serviceOn.value) command(JarvisService.ACTION_PILL)
     }
 
     override fun onPause() {
         Hub.uiVisible = false
+        // saiu do app no meio da conversa: a barra flutuante aparece
+        if (Hub.isLive && Hub.serviceOn.value) command(JarvisService.ACTION_PILL)
         super.onPause()
     }
 
@@ -160,7 +195,11 @@ class MainActivity : ComponentActivity() {
         } else {
             false
         }
+        fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
         perms = PermState(
+            contacts = granted(Manifest.permission.READ_CONTACTS) && granted(Manifest.permission.CALL_PHONE),
+            calendar = granted(Manifest.permission.READ_CALENDAR) && granted(Manifest.permission.WRITE_CALENDAR),
+            access = JarvisAccess.isEnabled(this),
             mic = hasMic(),
             notifications = Build.VERSION.SDK_INT < 33 ||
                 ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
@@ -200,6 +239,14 @@ class MainActivity : ComponentActivity() {
             } catch (ex: Exception) {
                 Hub.error.value = "Não consegui abrir a configuração de bateria."
             }
+        }
+    }
+
+    private fun openAccessibility() {
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        } catch (e: Exception) {
+            Hub.error.value = "Não consegui abrir a Acessibilidade. Abra Configurações > Acessibilidade > Apps instalados > TF Jarvis."
         }
     }
 

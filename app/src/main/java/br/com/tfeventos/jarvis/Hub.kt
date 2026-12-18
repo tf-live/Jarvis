@@ -7,6 +7,13 @@ enum class Phase { OFF, STANDBY, CONNECTING, LISTENING, THINKING, EXECUTING, SPE
 
 data class ChatLine(val fromUser: Boolean, val text: String)
 
+/** Nomes mostrados no HUD: muda com a identidade (Jarvis / Sexta-Feira) e a palavra de ativação. */
+data class Names(
+    val title: String = "J.A.R.V.I.S.",
+    val short: String = "JARVIS",
+    val wake: String = "Hey Jarvis"
+)
+
 /** Estado compartilhado entre o serviço (motor de voz) e a tela. */
 object Hub {
     val phase = MutableStateFlow(Phase.OFF)
@@ -18,6 +25,11 @@ object Hub {
     val error = MutableStateFlow<String?>(null)
     val notice = MutableStateFlow<String?>(null)
     val serviceOn = MutableStateFlow(false)
+    val names = MutableStateFlow(Names())
+
+    fun refreshNames(prefs: Prefs) {
+        names.value = Names(Prefs.identityTitle(prefs.identity), Prefs.identityShort(prefs.identity), WakeWord.option(prefs.wakeModel).phrase)
+    }
 
     @Volatile
     var uiVisible = false

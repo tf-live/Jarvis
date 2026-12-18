@@ -1,8 +1,10 @@
 package br.com.tfeventos.jarvis
 
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 
-/** Ajustes do Jarvis, guardados só neste celular. */
+/** Ajustes do TF Jarvis, guardados só neste aparelho (cada aparelho tem os seus). */
 class Prefs(context: Context) {
     private val sp = context.applicationContext.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
 
@@ -20,7 +22,14 @@ class Prefs(context: Context) {
         get() = cleanKey(str("gemini_key", ""))
         set(value) = putStr("gemini_key", cleanKey(value))
 
-    /** Por onde o Jarvis fala: viva-voz (padrão), no ouvido (modo telefone) ou automático. */
+    /** Quem responde neste aparelho: J.A.R.V.I.S. ou SEXTA-FEIRA (F.R.I.D.A.Y.). */
+    var identity: Int
+        get() = sp.getInt("identity", IDENT_JARVIS)
+        set(value) {
+            sp.edit().putInt("identity", value.coerceIn(IDENT_JARVIS, IDENT_FRIDAY)).apply()
+        }
+
+    /** Por onde a voz sai: viva-voz (padrão), no ouvido (modo telefone) ou automático. */
     var audioRoute: Int
         get() = sp.getInt("audio_route", ROUTE_SPEAKER)
         set(value) {
@@ -32,16 +41,31 @@ class Prefs(context: Context) {
         set(value) = putStr("live_model", value.trim().ifEmpty { DEFAULT_MODEL })
 
     var voice: String
-        get() = str("live_voice", DEFAULT_VOICE)
+        get() = str("live_voice", defaultVoice(identity))
         set(value) = putStr("live_voice", value)
 
     var userName: String
         get() = str("user_name", "Tiago")
         set(value) = putStr("user_name", value.trim())
 
+    /** Cidade, para clima, notícias e trânsito. */
+    var city: String
+        get() = str("city", "")
+        set(value) = putStr("city", value.trim())
+
+    /** Endereço do computador com o vMix na rede (ex.: 192.168.0.10 ou 192.168.0.10:8088). */
+    var vmixHost: String
+        get() = str("vmix_host", "")
+        set(value) = putStr("vmix_host", value.trim())
+
     var wakeEnabled: Boolean
         get() = sp.getBoolean("wake_enabled", false)
         set(value) = putBool("wake_enabled", value)
+
+    /** Palavra de ativação deste aparelho (hey_jarvis, hey_friday, alfred). */
+    var wakeModel: String
+        get() = str("wake_model", defaultWake(identity))
+        set(value) = putStr("wake_model", value)
 
     /** 0 = baixa, 1 = normal, 2 = alta */
     var wakeSensitivity: Int
@@ -57,10 +81,56 @@ class Prefs(context: Context) {
             else -> 0.5f
         }
 
-    /** Permite interromper o Jarvis falando por cima dele. */
+    /** Permite interromper a voz falando por cima. */
     var bargeIn: Boolean
         get() = sp.getBoolean("barge_in", true)
         set(value) = putBool("barge_in", value)
+
+    // ---------- Sinal visual ao ouvir ----------
+
+    /** Painel flutuante por cima dos outros apps durante a conversa. */
+    var overlayHud: Boolean
+        get() = sp.getBoolean("overlay_hud", true)
+        set(value) = putBool("overlay_hud", value)
+
+    /** Acende a tela e mostra o HUD na tela de bloqueio. */
+    var wakeScreen: Boolean
+        get() = sp.getBoolean("wake_screen", true)
+        set(value) = putBool("wake_screen", value)
+
+    /** Pisca o flash da câmera quando ouvir a palavra de ativação. */
+    var flashOnWake: Boolean
+        get() = sp.getBoolean("flash_on_wake", false)
+        set(value) = putBool("flash_on_wake", value)
+
+    // ---------- Memória e rotinas ----------
+
+    var memories: List<String>
+        get() = try {
+            val a = JSONArray(str("memories", "[]"))
+            List(a.length()) { a.optString(it) }.filter { it.isNotBlank() }
+        } catch (e: Exception) {
+            emptyList()
+        }
+        set(value) = putStr("memories", JSONArray(value.takeLast(MAX_MEMORIES)).toString())
+
+    /** Rotinas: nome -> passos (em linguagem natural; a IA executa com as ferramentas). */
+    var routines: Map<String, String>
+        get() = try {
+            val o = JSONObject(str("routines", "{}"))
+            val map = LinkedHashMap<String, String>()
+            for (k in o.keys()) map[k] = o.optString(k)
+            map
+        } catch (e: Exception) {
+            emptyMap()
+        }
+        set(value) {
+            val o = JSONObject()
+            for ((k, v) in value) o.put(k, v)
+            putStr("routines", o.toString())
+        }
+
+    // ---------- Retomar a conversa ----------
 
     var resumeHandle: String
         get() = str("resume_handle", "")
@@ -72,24 +142,50 @@ class Prefs(context: Context) {
             sp.edit().putLong("resume_time", value).apply()
         }
 
-    /** Retoma a conversa anterior se ela foi há menos de 1 hora. */
+    /** Com quais ajustes a conversa salva foi criada (voz, identidade, modelo). */
+    var resumeSig: String
+        get() = str("resume_sig", "")
+        set(value) = putStr("resume_sig", value)
+
+    /** Uma conversa retomada mantém a voz antiga; por isso, mudou a voz/identidade, começa outra. */
+    fun sessionSignature(): String = "$voice|$identity|$liveModel|v3"
+
+    /** Retoma a conversa anterior se ela foi há menos de 1 hora e com os mesmos ajustes. */
     fun validResumeHandle(): String? {
         val h = resumeHandle
-        return if (h.isNotEmpty() && System.currentTimeMillis() - resumeTime < 60 * 60 * 1000L) h else null
+        val fresh = System.currentTimeMillis() - resumeTime < 60 * 60 * 1000L
+        return if (h.isNotEmpty() && fresh && resumeSig == sessionSignature()) h else null
+    }
+
+    fun saveResume(handle: String) {
+        resumeHandle = handle
+        resumeTime = System.currentTimeMillis()
+        resumeSig = sessionSignature()
     }
 
     fun forgetConversation() {
         resumeHandle = ""
         resumeTime = 0L
+        resumeSig = ""
     }
 
     companion object {
         const val DEFAULT_MODEL = "gemini-3.8-live"
         const val DEFAULT_VOICE = "Charon"
+        const val DEFAULT_VOICE_FRIDAY = "Kore"
+        const val MAX_MEMORIES = 60
+
+        const val IDENT_JARVIS = 0
+        const val IDENT_FRIDAY = 1
 
         const val ROUTE_SPEAKER = 0
         const val ROUTE_EARPIECE = 1
         const val ROUTE_AUTO = 2
+
+        fun defaultVoice(identity: Int): String = if (identity == IDENT_FRIDAY) DEFAULT_VOICE_FRIDAY else DEFAULT_VOICE
+        fun defaultWake(identity: Int): String = if (identity == IDENT_FRIDAY) "hey_friday" else "hey_jarvis"
+        fun identityTitle(identity: Int): String = if (identity == IDENT_FRIDAY) "F.R.I.D.A.Y." else "J.A.R.V.I.S."
+        fun identityShort(identity: Int): String = if (identity == IDENT_FRIDAY) "SEXTA-FEIRA" else "JARVIS"
 
         fun routeName(route: Int): String = when (route) {
             ROUTE_EARPIECE -> "OUVIDO"

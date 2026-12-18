@@ -72,6 +72,9 @@ import java.util.Date
 import java.util.Locale
 
 data class PermState(
+    val contacts: Boolean = false,
+    val calendar: Boolean = false,
+    val access: Boolean = false,
     val mic: Boolean = false,
     val notifications: Boolean = false,
     val overlay: Boolean = false,
@@ -87,6 +90,15 @@ class Actions(
     val settingsChanged: () -> Unit,
     val setRoute: (Int) -> Unit,
     val testVoice: () -> Unit,
+    val voiceChanged: () -> Unit,
+    val identityChanged: () -> Unit,
+    val wakeChanged: () -> Unit,
+    val askContacts: () -> Unit,
+    val askCalendar: () -> Unit,
+    val openAccessibility: () -> Unit,
+    val openAppInfo: () -> Unit,
+    val testVmix: () -> Unit,
+    val runRoutine: (String) -> Unit,
     val newChat: () -> Unit,
     val openUrl: (String) -> Unit,
     val askPermissions: () -> Unit,
@@ -96,18 +108,26 @@ class Actions(
     val dismissError: () -> Unit
 )
 
-/** Vozes do Gemini Live com um jeito "de mordomo" no topo. */
+/** Vozes do Gemini Live (as masculinas primeiro, depois as femininas). */
 private val VOICES = listOf(
-    "Charon" to "Grave e calmo (estilo Jarvis)",
-    "Orus" to "Firme e confiante",
-    "Iapetus" to "Claro e sereno",
-    "Sadaltager" to "Culto e ponderado",
-    "Fenrir" to "Enérgico",
-    "Puck" to "Animado",
-    "Kore" to "Feminina, firme",
-    "Aoede" to "Feminina, leve",
-    "Zephyr" to "Feminina, brilhante"
+    "Charon" to "♂ Masculina · grave e calma (estilo Jarvis)",
+    "Orus" to "♂ Masculina · firme e confiante",
+    "Iapetus" to "♂ Masculina · clara e serena",
+    "Sadaltager" to "♂ Masculina · culta e ponderada",
+    "Algieba" to "♂ Masculina · suave",
+    "Fenrir" to "♂ Masculina · enérgica",
+    "Puck" to "♂ Masculina · animada",
+    "Kore" to "♀ Feminina · firme (estilo Sexta-Feira)",
+    "Aoede" to "♀ Feminina · leve",
+    "Zephyr" to "♀ Feminina · brilhante",
+    "Leda" to "♀ Feminina · jovem",
+    "Despina" to "♀ Feminina · suave",
+    "Sulafat" to "♀ Feminina · calorosa",
+    "Gacrux" to "♀ Feminina · madura"
 )
+
+@Composable
+private fun names(): Names = Hub.names.collectAsState().value
 
 /** Por onde o Jarvis fala. */
 private val ROUTES = listOf(
@@ -225,7 +245,7 @@ private fun MainScreen(
                     CornerLabel("MIC 16 kHz", Modifier.align(Alignment.TopStart))
                     CornerLabel("SAÍDA · " + Prefs.routeName(route), Modifier.align(Alignment.TopEnd))
                     CornerLabel("GEMINI 3.8 LIVE", Modifier.align(Alignment.BottomStart))
-                    CornerLabel(if (wakeOn) "HEY JARVIS · ON" else "HEY JARVIS · OFF", Modifier.align(Alignment.BottomEnd))
+                    CornerLabel(names().wake.uppercase() + (if (wakeOn) " · ON" else " · OFF"), Modifier.align(Alignment.BottomEnd))
                 }
             }
 
@@ -281,7 +301,7 @@ private fun MainScreen(
                     .padding(top = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
             ) {
-                HudChip(if (wakeOn) "HEY JARVIS · ON" else "HEY JARVIS · OFF", wakeOn) {
+                HudChip(names().wake.uppercase() + (if (wakeOn) " · ON" else " · OFF"), wakeOn) {
                     wakeOn = !wakeOn
                     actions.setWake(wakeOn)
                 }
@@ -327,7 +347,7 @@ private fun TopBar(phase: Phase, onSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(
-                "J.A.R.V.I.S.",
+                names().title,
                 color = Cyan,
                 fontFamily = Orbitron,
                 fontWeight = FontWeight.Bold,
@@ -420,7 +440,7 @@ private fun StatusLine(phase: Phase, boot: Float) {
     } else {
         when (phase) {
             Phase.OFF -> "EM ESPERA · TOQUE NO REATOR"
-            Phase.STANDBY -> "AGUARDANDO “HEY JARVIS”"
+            Phase.STANDBY -> "AGUARDANDO “" + names().wake.uppercase() + "”"
             Phase.CONNECTING -> "ESTABELECENDO CONEXÃO"
             Phase.LISTENING -> "OUVINDO"
             Phase.THINKING -> "PROCESSANDO"
@@ -453,7 +473,7 @@ private fun Captions(live: Boolean, userCap: String, jarvisCap: String, lines: L
     ) {
         if (user.isBlank() && jarvis.isBlank()) {
             Text(
-                if (wakeOn) "Diga “Hey Jarvis” ou toque no reator." else "Toque no reator para conversar.",
+                if (wakeOn) "Diga “" + names().wake + "” ou toque no reator." else "Toque no reator para conversar.",
                 color = TextDim,
                 fontFamily = Rajdhani,
                 fontWeight = FontWeight.Medium,
@@ -622,7 +642,7 @@ private fun LogPanel(lines: List<ChatLine>, onNewChat: () -> Unit, onClose: () -
                 items(lines) { line ->
                     Column(Modifier.fillMaxWidth()) {
                         Text(
-                            if (line.fromUser) "VOCÊ" else "JARVIS",
+                            if (line.fromUser) "VOCÊ" else names().short,
                             color = if (line.fromUser) TextDim else Cyan,
                             fontFamily = Orbitron,
                             fontSize = 9.sp,
@@ -650,13 +670,33 @@ private fun LogPanel(lines: List<ChatLine>, onNewChat: () -> Unit, onClose: () -
 private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onBack: () -> Unit) {
     var key by remember { mutableStateOf(prefs.geminiKey) }
     var showKey by remember { mutableStateOf(false) }
+    var identity by remember { mutableIntStateOf(prefs.identity) }
     var voice by remember { mutableStateOf(prefs.voice) }
     var name by remember { mutableStateOf(prefs.userName) }
+    var city by remember { mutableStateOf(prefs.city) }
     var wake by remember { mutableStateOf(prefs.wakeEnabled) }
+    var wakeModel by remember { mutableStateOf(prefs.wakeModel) }
     var sensitivity by remember { mutableIntStateOf(prefs.wakeSensitivity) }
     var barge by remember { mutableStateOf(prefs.bargeIn) }
     var model by remember { mutableStateOf(prefs.liveModel) }
     var route by remember { mutableIntStateOf(prefs.audioRoute) }
+    var overlayHud by remember { mutableStateOf(prefs.overlayHud) }
+    var wakeScreen by remember { mutableStateOf(prefs.wakeScreen) }
+    var flash by remember { mutableStateOf(prefs.flashOnWake) }
+    var vmix by remember { mutableStateOf(prefs.vmixHost) }
+    var memories by remember { mutableStateOf(prefs.memories) }
+    var routines by remember { mutableStateOf(prefs.routines) }
+    val current = names()
+
+    fun chooseIdentity(id: Int) {
+        identity = id
+        prefs.identity = id
+        prefs.voice = Prefs.defaultVoice(id)
+        voice = prefs.voice
+        prefs.wakeModel = Prefs.defaultWake(id)
+        wakeModel = prefs.wakeModel
+        actions.identityChanged()
+    }
 
     Column(
         Modifier
@@ -679,7 +719,7 @@ private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onB
         }
 
         HudPanel("Cérebro · Gemini 3.8 Live") {
-            Hint("Cole a chave da API do Gemini. Ela é grátis no Google AI Studio e fica guardada só neste celular.")
+            Hint("Cole a chave da API do Gemini. Ela é grátis no Google AI Studio e fica guardada só neste aparelho.")
             HudField(
                 value = key,
                 onChange = {
@@ -695,14 +735,26 @@ private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onB
             }
         }
 
-        HudPanel("Voz do Jarvis") {
+        HudPanel("Identidade deste aparelho") {
+            Hint("Cada aparelho tem a sua. Ex.: J.A.R.V.I.S. no celular e SEXTA-FEIRA no tablet.")
+            VoiceRow("J.A.R.V.I.S.", "Masculino · chamado por “Hey Jarvis” · voz Charon", identity == Prefs.IDENT_JARVIS) {
+                chooseIdentity(Prefs.IDENT_JARVIS)
+            }
+            VoiceRow("SEXTA-FEIRA · F.R.I.D.A.Y.", "Feminina · chamada por “Hey Friday” · voz Kore", identity == Prefs.IDENT_FRIDAY) {
+                chooseIdentity(Prefs.IDENT_FRIDAY)
+            }
+        }
+
+        HudPanel("Voz") {
             for ((id, description) in VOICES) {
                 VoiceRow(id, description, voice == id) {
                     voice = id
                     prefs.voice = id
+                    actions.voiceChanged()
                 }
             }
             HudButton("Testar voz", modifier = Modifier.fillMaxWidth()) { actions.testVoice() }
+            Hint("Ao trocar a voz, a próxima conversa já começa com a voz nova.")
         }
 
         HudPanel("Saída da voz") {
@@ -724,14 +776,31 @@ private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onB
                 },
                 label = "Seu nome"
             )
+            HudField(
+                value = city,
+                onChange = {
+                    city = it
+                    prefs.city = it
+                },
+                label = "Sua cidade (para clima, notícias e trânsito)"
+            )
         }
 
         HudPanel("Ativação por voz") {
-            ToggleRow("Ouvir “Hey Jarvis” em segundo plano", wake) {
+            ToggleRow("Ouvir “${current.wake}” em segundo plano", wake) {
                 wake = it
                 actions.setWake(it)
             }
-            Hint("Sensibilidade do “Hey Jarvis”")
+            Hint("Nome de ativação deste aparelho")
+            for (option in WakeWord.OPTIONS) {
+                VoiceRow(option.phrase, option.note, wakeModel == option.id) {
+                    wakeModel = option.id
+                    prefs.wakeModel = option.id
+                    actions.wakeChanged()
+                }
+            }
+            Hint("Use um nome diferente em cada aparelho para não ativar todos de uma vez.")
+            Hint("Sensibilidade")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Baixa", "Normal", "Alta").forEachIndexed { index, label ->
                     HudButton(label, color = if (sensitivity == index) Cyan else TextDim) {
@@ -741,22 +810,90 @@ private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onB
                     }
                 }
             }
-            Hint("Fica um ícone fixo na notificação e gasta um pouco mais de bateria. Depois de reiniciar o celular, abra o Jarvis uma vez.")
+            Hint("Fica um ícone fixo na notificação e gasta um pouco mais de bateria. Depois de reiniciar o aparelho, abra o TF Jarvis uma vez.")
+        }
+
+        HudPanel("Sinal visual ao ouvir") {
+            ToggleRow("Barra “Ouvindo...” por cima dos apps", overlayHud) {
+                overlayHud = it
+                prefs.overlayHud = it
+            }
+            ToggleRow("Acender a tela se estiver bloqueada", wakeScreen) {
+                wakeScreen = it
+                prefs.wakeScreen = it
+            }
+            ToggleRow("Piscar o flash ao ouvir", flash) {
+                flash = it
+                prefs.flashOnWake = it
+            }
+            Hint("A barra e a tela acesa precisam da permissão “Aparecer sobre outros apps” (em Permissões, abaixo).")
         }
 
         HudPanel("Conversa") {
-            ToggleRow("Interromper o Jarvis falando por cima", barge) {
+            ToggleRow("Interromper falando por cima", barge) {
                 barge = it
                 prefs.bargeIn = it
             }
-            Hint("Se no viva-voz o Jarvis se interromper sozinho, desligue esta opção.")
+            Hint("Se no viva-voz a voz se interromper sozinha, desligue esta opção.")
             HudButton("Esquecer a conversa", color = Gold) { actions.newChat() }
+        }
+
+        HudPanel("vMix") {
+            Hint("IP do computador com o vMix. O aparelho precisa estar no mesmo Wi-Fi e o Web Controller do vMix ligado (porta padrão 8088).")
+            HudField(
+                value = vmix,
+                onChange = {
+                    vmix = it
+                    prefs.vmixHost = it
+                },
+                label = "IP do vMix (ex.: 192.168.0.10)"
+            )
+            HudButton("Testar conexão") { actions.testVmix() }
+        }
+
+        HudPanel("Memória") {
+            if (memories.isEmpty()) {
+                Hint("Vazia. Diga, por exemplo: “lembre que a senha do Wi-Fi do estúdio é ...”.")
+            } else {
+                for (m in memories) {
+                    ItemRow(m, "Apagar") {
+                        prefs.memories = prefs.memories.filter { it != m }
+                        memories = prefs.memories
+                        actions.voiceChanged()
+                    }
+                }
+            }
+        }
+
+        HudPanel("Rotinas") {
+            if (routines.isEmpty()) {
+                Hint("Nenhuma ainda. Diga, por exemplo: “crie uma rotina chamada Bom dia que diz a previsão do tempo, lê minha agenda e toca a playlist Manhã”.")
+            } else {
+                for ((routine, steps) in routines) {
+                    RoutineRow(
+                        routine, steps,
+                        onRun = { actions.runRoutine(routine) },
+                        onDelete = {
+                            prefs.routines = prefs.routines.filterKeys { it != routine }
+                            routines = prefs.routines
+                            actions.voiceChanged()
+                        }
+                    )
+                }
+            }
         }
 
         HudPanel("Permissões") {
             PermRow("Microfone e notificações", perms.mic && perms.notifications, "Permitir", actions.askPermissions)
-            PermRow("Abrir apps em segundo plano", perms.overlay, "Ativar", actions.openOverlay)
+            PermRow("Aparecer sobre outros apps", perms.overlay, "Ativar", actions.openOverlay)
             PermRow("Bateria sem restrição", perms.battery, "Ativar", actions.openBattery)
+            PermRow("Contatos e ligações", perms.contacts, "Permitir", actions.askContacts)
+            PermRow("Agenda", perms.calendar, "Permitir", actions.askCalendar)
+            PermRow("Acesso total aos apps (Acessibilidade)", perms.access, "Ativar", actions.openAccessibility)
+            if (!perms.access) {
+                Hint("Na Acessibilidade, entre em “Apps instalados” > TF Jarvis e ative. Se o Android disser que é uma “configuração restrita”, toque no botão abaixo, depois nos três pontinhos (⋮) > “Permitir configurações restritas”, e tente de novo.")
+                HudButton("Abrir informações do app", color = Gold) { actions.openAppInfo() }
+            }
             PermRow("Assistente padrão (botão lateral)", perms.assistant, "Abrir", actions.openAssistant)
         }
 
@@ -773,7 +910,7 @@ private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onB
         }
 
         Text(
-            "J.A.R.V.I.S. · versão ${BuildConfig.VERSION_NAME} · TF Eventos",
+            "TF JARVIS · ${current.title} · versão ${BuildConfig.VERSION_NAME} · TF Eventos",
             color = TextDim,
             fontFamily = Orbitron,
             fontSize = 9.sp,
@@ -782,6 +919,34 @@ private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onB
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun ItemRow(text: String, action: String, onAction: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text,
+            color = TextMain,
+            fontFamily = Rajdhani,
+            fontWeight = FontWeight.Medium,
+            fontSize = 15.sp,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(8.dp))
+        HudButton(action, color = TextDim, onClick = onAction)
+    }
+}
+
+@Composable
+private fun RoutineRow(name: String, steps: String, onRun: () -> Unit, onDelete: () -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(name.uppercase(), color = Cyan, fontFamily = Orbitron, fontSize = 12.sp, letterSpacing = 1.sp)
+        Text(steps, color = TextDim, fontFamily = Rajdhani, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HudButton("Executar", onClick = onRun)
+            HudButton("Apagar", color = TextDim, onClick = onDelete)
+        }
     }
 }
 

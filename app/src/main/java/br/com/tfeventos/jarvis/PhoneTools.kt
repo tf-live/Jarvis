@@ -19,11 +19,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.Normalizer
 
-/** Resultado de uma ação no celular. */
-data class ToolResult(val text: String)
+/** Resultado de uma ação no celular. [end] = encerrar a conversa depois da resposta (ex.: ao ligar). */
+data class ToolResult(val text: String, val end: Boolean = false)
 
 /** As "mãos" do Jarvis: tudo o que ele consegue fazer no celular. */
 class PhoneTools(private val context: Context) {
+
+    private val skills = Skills(context)
 
     private class ToolDef(
         val name: String,
@@ -110,9 +112,9 @@ class PhoneTools(private val context: Context) {
             listOf("hour", "minute")
         ),
         ToolDef(
-            "web_search",
-            "Abre uma pesquisa do Google no navegador. Use só quando o usuário pedir para pesquisar ou mostrar algo na internet.",
-            JSONObject().put("query", prop("string", "O que pesquisar.")),
+            "open_in_browser",
+            "Abre um site ou uma pesquisa do Google no navegador, para ele ver na tela. Para responder perguntas, use search_web.",
+            JSONObject().put("query", prop("string", "Endereço do site ou o que pesquisar.")),
             listOf("query")
         ),
         ToolDef(
@@ -123,7 +125,7 @@ class PhoneTools(private val context: Context) {
         ),
         ToolDef(
             "end_conversation",
-            "Encerra a conversa e volta a esperar o 'Hey Jarvis'. Use quando o usuário se despedir, agradecer encerrando ou pedir para você descansar.",
+            "Encerra a conversa e volta a esperar a palavra de ativação. Use quando o usuário se despedir, agradecer encerrando ou pedir para você descansar.",
             JSONObject(),
             emptyList()
         )
@@ -137,14 +139,15 @@ class PhoneTools(private val context: Context) {
         return s
     }
 
-    /** Ferramentas no formato do Gemini (functionDeclarations). */
-    fun geminiDeclarations(): JSONArray {
+    /** Ferramentas no formato do Gemini (functionDeclarations). compat = sem campos novos, se o servidor recusar. */
+    fun geminiDeclarations(compat: Boolean = false): JSONArray {
         val arr = JSONArray()
         for (d in defs) {
             val o = JSONObject().put("name", d.name).put("description", d.description)
             if (d.params.length() > 0) o.put("parameters", schema(d))
             arr.put(o)
         }
+        for (o in skills.declarations(compat)) arr.put(o)
         return arr
     }
 
@@ -162,9 +165,9 @@ class PhoneTools(private val context: Context) {
                 "flashlight" -> flashlight(args.optBoolean("on", true))
                 "set_timer" -> setTimer(args.optInt("seconds", 0), args.text("label"))
                 "set_alarm" -> setAlarm(args.optInt("hour", -1), args.optInt("minute", 0), args.text("label"))
-                "web_search" -> webSearch(args.text("query"))
+                "open_in_browser", "web_search" -> webSearch(args.text("query"))
                 "device_status" -> deviceStatus()
-                else -> ToolResult("Ferramenta desconhecida: $name")
+                else -> skills.execute(name, args)
             }
         } catch (e: CancellationException) {
             throw e
@@ -418,9 +421,12 @@ class PhoneTools(private val context: Context) {
             putExtra(AlarmClock.EXTRA_SKIP_UI, true)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+        val now = java.util.Calendar.getInstance()
+        val passed = now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE) >= hour * 60 + minute
+        val day = if (passed) "amanhã" else "hoje"
         return try {
             context.startActivity(alarm)
-            ToolResult("Alarme criado para " + String.format("%02d:%02d", hour, minute) + "." + backgroundNote())
+            ToolResult("Despertador ativado para $day às " + String.format("%02d:%02d", hour, minute) + "." + backgroundNote())
         } catch (e: ActivityNotFoundException) {
             ToolResult("Não encontrei um app de relógio que aceite alarmes.")
         }
@@ -430,7 +436,9 @@ class PhoneTools(private val context: Context) {
 
     private fun webSearch(query: String): ToolResult {
         if (query.isBlank()) return ToolResult("Nada para pesquisar.")
-        val uri = Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))
+        val q = query.trim()
+        val uri = if (q.startsWith("http://") || q.startsWith("https://")) Uri.parse(q)
+        else Uri.parse("https://www.google.com/search?q=" + Uri.encode(q))
         context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         return ToolResult("Pesquisa aberta no navegador." + backgroundNote())
     }

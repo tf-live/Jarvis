@@ -5,11 +5,14 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.KeyguardManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
@@ -56,6 +59,8 @@ class JarvisService : Service() {
     @Volatile
     private var engine = Engine.OFF
     private var wake: WakeWord? = null
+    private var wakeAsset = ""
+    private lateinit var pill: PillOverlay
     private var session: LiveSession? = null
 
     @Volatile
@@ -97,6 +102,8 @@ class JarvisService : Service() {
         mic = Mic({ frame -> onMicFrame(frame) }, { msg -> main.post { onMicError(msg) } })
         player = Player({ lvl -> Hub.outLevel.value = lvl }, { main.post { playbackIdle() } })
         createChannel()
+        pill = PillOverlay(this)
+        Hub.refreshNames(prefs)
         Hub.serviceOn.value = true
     }
 
@@ -115,10 +122,17 @@ class JarvisService : Service() {
             ACTION_END -> endLive(null)
             ACTION_TEST -> {
                 if (engine == Engine.LIVE) endLive(null, keepAlive = true)
+                // o teste é sempre numa conversa nova, para ouvir a voz escolhida agora
+                prefs.forgetConversation()
                 startLive("Apresente-se em uma frase curta, com o seu estilo.")
             }
             // mudou um ajuste: no meio da conversa, troca a saída da voz na hora
-            ACTION_REFRESH -> if (engine == Engine.LIVE) applyRoute() else applyWake()
+            ACTION_REFRESH -> {
+                Hub.refreshNames(prefs)
+                if (engine == Engine.LIVE) applyRoute() else applyWake()
+            }
+            // a tela do app abriu/fechou no meio da conversa: esconde/mostra a barra flutuante
+            ACTION_PILL -> if (engine == Engine.LIVE && !Hub.uiVisible) showPill() else pill.hide()
             else -> applyWake()
         }
         if (engine == Engine.OFF) shutdown()
@@ -146,8 +160,8 @@ class JarvisService : Service() {
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(CHANNEL, "Jarvis", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Jarvis ouvindo e conversando"
+            val channel = NotificationChannel(CHANNEL, "TF Jarvis", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "TF Jarvis ouvindo e conversando"
                 setShowBadge(false)
             }
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
@@ -169,12 +183,12 @@ class JarvisService : Service() {
         )
         val text = when (engine) {
             Engine.LIVE -> "Conversando com você…"
-            Engine.WAKE -> "Diga “Hey Jarvis” para falar comigo"
+            Engine.WAKE -> "Diga “${WakeWord.option(prefs.wakeModel).phrase}” para falar comigo"
             Engine.OFF -> "Iniciando…"
         }
         val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_jarvis)
-            .setContentTitle("J.A.R.V.I.S.")
+            .setContentTitle("TF Jarvis · " + Prefs.identityTitle(prefs.identity))
             .setContentText(text)
             .setOngoing(true)
             .setSilent(true)
@@ -206,7 +220,13 @@ class JarvisService : Service() {
     private fun applyWake() {
         when (engine) {
             Engine.LIVE -> return
-            Engine.WAKE -> if (!prefs.wakeEnabled) stopWake()
+            Engine.WAKE -> if (!prefs.wakeEnabled) {
+                stopWake()
+            } else if (WakeWord.option(prefs.wakeModel).asset != wakeAsset) {
+                // trocou a palavra de ativação: recarrega o detector
+                stopWake()
+                startWake()
+            }
             Engine.OFF -> if (prefs.wakeEnabled) startWake()
         }
         if (engine != Engine.OFF) refreshNotification()
@@ -217,11 +237,16 @@ class JarvisService : Service() {
             Hub.error.value = "O Jarvis precisa da permissão do microfone."
             return
         }
+        val option = WakeWord.option(prefs.wakeModel)
+        if (wake != null && wakeAsset != option.asset) {
+            wake?.close()
+            wake = null
+        }
         if (wake == null) {
             wake = try {
-                WakeWord(this)
+                WakeWord(this, option.asset).also { wakeAsset = option.asset }
             } catch (e: Throwable) {
-                Hub.error.value = "Não consegui carregar o detector de “Hey Jarvis”: ${e.javaClass.simpleName}: ${e.message}"
+                Hub.error.value = "Não consegui carregar o detector de “${option.phrase}”: ${e.javaClass.simpleName}: ${e.message}"
                 null
             }
         }
@@ -291,6 +316,7 @@ class JarvisService : Service() {
         if (engine != Engine.WAKE) return
         vibrate()
         Chime.listen()
+        if (prefs.flashOnWake) blinkFlash()
         startLive(null)
     }
 
@@ -339,6 +365,7 @@ class JarvisService : Service() {
         refreshNotification()
         main.removeCallbacks(ticker)
         main.postDelayed(ticker, 500)
+        showVisuals()
     }
 
     private fun sendOrStart(text: String) {
@@ -365,23 +392,28 @@ class JarvisService : Service() {
         s.connect()
     }
 
+    /**
+     * Nível 0: tudo. Nível 1: sem os campos mais novos (caso o servidor recuse algum).
+     * Nível 2: sem as ferramentas. A voz escolhida vai em todos os níveis.
+     */
     private fun buildSetup(handle: String?): JSONObject {
-        val generation = JSONObject().put("responseModalities", JSONArray().put("AUDIO"))
-        if (safeLevel == 0) {
-            generation.put(
+        val generation = JSONObject()
+            .put("responseModalities", JSONArray().put("AUDIO"))
+            .put(
                 "speechConfig",
                 JSONObject().put(
                     "voiceConfig",
                     JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", prefs.voice))
                 )
             )
-        }
         val setup = JSONObject()
             .put("model", "models/" + prefs.liveModel.removePrefix("models/"))
             .put("generationConfig", generation)
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", Persona.prompt(prefs)))))
         if (safeLevel < 2) {
-            setup.put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools.geminiDeclarations())))
+            setup.put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools.geminiDeclarations(compat = safeLevel >= 1))))
+            setup.put("inputAudioTranscription", JSONObject())
+            setup.put("outputAudioTranscription", JSONObject())
         }
         if (safeLevel == 0) {
             val detection = JSONObject()
@@ -390,8 +422,6 @@ class JarvisService : Service() {
             // com o viva-voz, uma sensibilidade menor evita que o eco da própria voz interrompa o Jarvis
             if (prefs.bargeIn) detection.put("startOfSpeechSensitivity", "START_SENSITIVITY_LOW")
             setup.put("realtimeInputConfig", JSONObject().put("automaticActivityDetection", detection))
-            setup.put("inputAudioTranscription", JSONObject())
-            setup.put("outputAudioTranscription", JSONObject())
             setup.put("contextWindowCompression", JSONObject().put("slidingWindow", JSONObject()))
             setup.put("sessionResumption", if (handle != null) JSONObject().put("handle", handle) else JSONObject())
         }
@@ -422,8 +452,7 @@ class JarvisService : Service() {
 
         override fun onResumeHandle(handle: String) {
             if (token != sessionToken) return
-            prefs.resumeHandle = handle
-            prefs.resumeTime = System.currentTimeMillis()
+            prefs.saveResume(handle)
         }
 
         override fun onGoAway() = onMain { endAfterTurn = true }
@@ -522,6 +551,7 @@ class JarvisService : Service() {
                 } else {
                     tools.execute(call.name, call.args)
                 }
+                if (result.end) endRequested = true
                 results.add(Triple(call.id, call.name, result.text))
             }
             if (token == sessionToken && engine == Engine.LIVE) {
@@ -599,6 +629,7 @@ class JarvisService : Service() {
 
     private fun endLive(error: String?, keepAlive: Boolean = false) {
         if (engine != Engine.LIVE) return
+        pill.hide()
         main.removeCallbacks(ticker)
         sessionToken++
         session?.close()
@@ -764,11 +795,94 @@ class JarvisService : Service() {
         wakeLock = null
     }
 
+    // ---------- Sinal visual (estilo Bixby) ----------
+
+    /** Mostra que ouviu: barra flutuante por cima dos apps ou, com o celular bloqueado, acende a tela com a barra. */
+    private fun showVisuals() {
+        if (Hub.uiVisible) return
+        val km = getSystemService(KeyguardManager::class.java)
+        val pm = getSystemService(PowerManager::class.java)
+        val locked = km?.isKeyguardLocked == true
+        val screenOff = pm?.isInteractive == false
+        if (locked || screenOff) {
+            if (prefs.wakeScreen) {
+                wakeScreen()
+                try {
+                    startActivity(
+                        Intent(this, LockPillActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                    )
+                } catch (e: Exception) {
+                    // sem permissão para abrir telas em segundo plano: fica a tela acesa com a notificação
+                }
+            }
+            if (!locked) showPill()
+        } else {
+            showPill()
+        }
+    }
+
+    private fun showPill() {
+        if (!prefs.overlayHud || Hub.uiVisible || engine != Engine.LIVE) return
+        pill.show(onTap = { openApp() }, onDismiss = { endLive(null) })
+    }
+
+    private fun openApp() {
+        pill.hide()
+        try {
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            )
+        } catch (e: Exception) {
+            // ignora
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun wakeScreen() {
+        try {
+            val pm = getSystemService(PowerManager::class.java) ?: return
+            if (pm.isInteractive) return
+            pm.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
+                "Jarvis:tela"
+            ).apply {
+                setReferenceCounted(false)
+                acquire(8000)
+            }
+        } catch (e: Exception) {
+            // ignora
+        }
+    }
+
+    /** Pisca o flash duas vezes ao ouvir a palavra de ativação. */
+    private fun blinkFlash() {
+        try {
+            val cm = getSystemService(CameraManager::class.java) ?: return
+            val id = cm.cameraIdList.firstOrNull {
+                cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            } ?: return
+            longArrayOf(0L, 120L, 240L, 360L).forEachIndexed { i, at ->
+                main.postDelayed({
+                    try {
+                        cm.setTorchMode(id, i % 2 == 0)
+                    } catch (e: Exception) {
+                        // câmera em uso
+                    }
+                }, at)
+            }
+        } catch (e: Exception) {
+            // ignora
+        }
+    }
+
     // ---------- Desligar ----------
 
     private fun shutdown() {
         if (stopping) return
         stopping = true
+        pill.hide()
         main.removeCallbacks(ticker)
         sessionToken++
         session?.close()
@@ -791,6 +905,7 @@ class JarvisService : Service() {
     }
 
     override fun onDestroy() {
+        pill.hide()
         main.removeCallbacksAndMessages(null)
         sessionToken++
         session?.close()
@@ -816,6 +931,7 @@ class JarvisService : Service() {
         const val ACTION_TEST = "br.com.tfeventos.jarvis.TEST"
         const val ACTION_REFRESH = "br.com.tfeventos.jarvis.REFRESH"
         const val ACTION_STOP = "br.com.tfeventos.jarvis.STOP"
+        const val ACTION_PILL = "br.com.tfeventos.jarvis.PILL"
         const val EXTRA_TEXT = "text"
 
         private const val CHANNEL = "jarvis"

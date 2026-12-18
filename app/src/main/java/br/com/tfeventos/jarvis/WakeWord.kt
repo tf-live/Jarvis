@@ -7,14 +7,14 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Detector offline de "Hey Jarvis", feito com os modelos do openWakeWord:
+ * Detector offline da palavra de ativação ("Hey Jarvis", "Hey Friday"...), feito com os modelos do openWakeWord:
  * áudio → melspectrograma → embedding de fala → modelo da palavra de ativação.
  * Processa blocos de 80 ms (1280 amostras a 16 kHz), igual à implementação original em Python.
  */
-class WakeWord(context: Context) : Closeable {
+class WakeWord(context: Context, keywordAsset: String) : Closeable {
     private val mel = create(context, "oww/melspectrogram.tflite")
     private val emb = create(context, "oww/embedding_model.tflite")
-    private val kw = create(context, "oww/hey_jarvis_v0.1.tflite")
+    private val kw = create(context, keywordAsset)
 
     private val raw = ShortArray(RAW)
     private val melIn = Array(1) { FloatArray(RAW) }
@@ -82,7 +82,19 @@ class WakeWord(context: Context) : Closeable {
         kw.close()
     }
 
+    /** Uma palavra de ativação disponível. */
+    data class Option(val id: String, val phrase: String, val asset: String, val note: String)
+
     companion object {
+        /** Palavras de ativação: cada aparelho pode usar uma diferente para não acordarem todos juntos. */
+        val OPTIONS = listOf(
+            Option("hey_jarvis", "Hey Jarvis", "oww/hey_jarvis_v0.1.tflite", "Oficial do openWakeWord · a mais precisa"),
+            Option("hey_friday", "Hey Friday", "oww/hey_friday.tflite", "A Sexta-Feira dos filmes · diga “rêi fraidêi”"),
+            Option("alfred", "Alfred", "oww/alfred.tflite", "Estilo mordomo · diga “álfred”")
+        )
+
+        fun option(id: String): Option = OPTIONS.firstOrNull { it.id == id } ?: OPTIONS[0]
+
         private const val RAW = Mic.FRAME + 480
         private const val MEL_FRAMES = 8
         private const val WARMUP = 20

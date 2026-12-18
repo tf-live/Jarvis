@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TF Jarvis</string>
+    <string name="access_label">TF Jarvis · acesso aos apps</string>
+    <string name="access_description">Permite que o TF Jarvis leia a tela e toque nos botões dos apps quando você pede por voz: por exemplo, ler no Waze o tempo, a distância e a chegada da rota, ou tocar em enviar no WhatsApp. Ele só age durante uma conversa com você, e nada é guardado.</string>
 </resources>

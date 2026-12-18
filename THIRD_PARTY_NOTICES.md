@@ -13,3 +13,8 @@
 - OkHttp (Square), Apache 2.0.
 - TensorFlow Lite (Google), Apache 2.0.
 - AndroidX / Jetpack Compose (Google), Apache 2.0.
+
+## Palavras de ativação extras (V3)
+
+- `assets/oww/hey_friday.tflite` ("Hey Friday") e `assets/oww/alfred.tflite` ("Alfred"): modelos da comunidade para openWakeWord, da coleção
+  [home-assistant-wakewords-collection](https://github.com/fwartner/home-assistant-wakewords-collection) — licença MIT, © 2023 Florian Wartner.
