@@ -74,6 +74,8 @@ import java.util.Date
 import java.util.Locale
 
 data class PermState(
+    val exactAlarms: Boolean = true,
+    val fullScreen: Boolean = true,
     val contacts: Boolean = false,
     val calendar: Boolean = false,
     val access: Boolean = false,
@@ -97,6 +99,8 @@ class Actions(
     val launcherChanged: () -> Unit,
     val wakeChanged: () -> Unit,
     val askContacts: () -> Unit,
+    val openExactAlarms: () -> Unit,
+    val openFullScreen: () -> Unit,
     val askCalendar: () -> Unit,
     val openAccessibility: () -> Unit,
     val openAppInfo: () -> Unit,
@@ -917,6 +921,26 @@ private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onB
             }
         }
 
+        HudPanel("Despertadores e timers") {
+            val context = LocalContext.current
+            val tick by Hub.alarmsTick.collectAsState()
+            val alarms = remember(tick) { Alarms.all(context) }
+            if (alarms.isEmpty()) {
+                Hint("Nenhum ainda. Diga: “${current.wake}, me acorda amanhã às 7” ou “timer de 10 minutos”.")
+            } else {
+                for (a in alarms) {
+                    AlarmRow(
+                        a,
+                        onToggle = { on -> Alarms.setEnabled(context, a.id, on) },
+                        onDelete = { Alarms.delete(context, a.id) }
+                    )
+                }
+            }
+            Hint("Tocam pelo próprio app, em segundo plano, com o som de alarme do aparelho (mesmo com o app fechado). Não aparecem no app Relógio.")
+            if (!perms.exactAlarms) PermRow("Alarmes no horário exato", false, "Permitir", actions.openExactAlarms)
+            if (!perms.fullScreen) PermRow("Tela cheia do despertador", false, "Permitir", actions.openFullScreen)
+        }
+
         HudPanel("Permissões") {
             PermRow("Microfone e notificações", perms.mic && perms.notifications, "Permitir", actions.askPermissions)
             PermRow("Aparecer sobre outros apps", perms.overlay, "Ativar", actions.openOverlay)
@@ -969,6 +993,43 @@ private fun ItemRow(text: String, action: String, onAction: () -> Unit) {
         )
         Spacer(Modifier.width(8.dp))
         HudButton(action, color = TextDim, onClick = onAction)
+    }
+}
+
+@Composable
+private fun AlarmRow(a: Alarms.Alarm, onToggle: (Boolean) -> Unit, onDelete: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                if (a.timer) "TIMER · ${a.time}" else a.time,
+                color = if (a.enabled) Cyan else TextDim,
+                fontFamily = Orbitron,
+                fontSize = 16.sp
+            )
+            Text(
+                (if (a.timer) a.label else a.label.ifBlank { "Despertador" }) + " · " +
+                    (if (a.enabled) Alarms.dayWord(a.at) else "desativado"),
+                color = TextDim,
+                fontFamily = Rajdhani,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.sp
+            )
+        }
+        if (!a.timer) {
+            Switch(
+                checked = a.enabled,
+                onCheckedChange = onToggle,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Bg0,
+                    checkedTrackColor = Cyan,
+                    uncheckedThumbColor = TextDim,
+                    uncheckedTrackColor = BgPanel,
+                    uncheckedBorderColor = CyanDim
+                )
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        HudButton("Apagar", color = TextDim, onClick = onDelete)
     }
 }
 

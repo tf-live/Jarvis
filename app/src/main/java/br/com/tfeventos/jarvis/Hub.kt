@@ -31,6 +31,9 @@ object Hub {
     val serviceOn = MutableStateFlow(false)
     val names = MutableStateFlow(Names())
 
+    /** Muda quando os despertadores mudam (para a lista nos Ajustes se atualizar). */
+    val alarmsTick = MutableStateFlow(0)
+
     fun refreshNames(prefs: Prefs) {
         val id = Identity.of(prefs.identity)
         names.value = Names(

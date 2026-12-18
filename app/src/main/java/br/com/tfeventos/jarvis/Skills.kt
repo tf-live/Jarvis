@@ -118,9 +118,15 @@ class Skills(private val context: Context) {
         ),
         Def(
             "alarm_control",
-            "Mexe em alarmes já criados no app Relógio: desativar (off) ou reativar (on) um alarme pelo horário, ou todos; parar o alarme que está tocando (stop_ringing) ou adiar (snooze).",
+            "Mexe nos despertadores e timers já criados, em segundo plano: desativar, reativar, apagar ou listar (pelo horário ou todos), parar o que está tocando, soneca e cancelar timers.",
             JSONObject()
-                .put("action", enumProp("off = desativar, on = reativar, stop_ringing = parar o que está tocando, snooze = soneca.", listOf("off", "on", "stop_ringing", "snooze")))
+                .put(
+                    "action",
+                    enumProp(
+                        "off = desativar, on = reativar, delete = apagar, list = listar os despertadores e timers, stop_ringing = parar o que está tocando, snooze = soneca, cancel_timer = cancelar timers.",
+                        listOf("off", "on", "delete", "list", "stop_ringing", "snooze", "cancel_timer")
+                    )
+                )
                 .put("hour", prop("integer", "Hora do alarme, de 0 a 23 (para off/on de um alarme)."))
                 .put("minute", prop("integer", "Minutos do alarme, de 0 a 59."))
                 .put("all", prop("boolean", "true para todos os alarmes.")),
@@ -432,6 +438,54 @@ class Skills(private val context: Context) {
     }
 
     private suspend fun alarmControl(action: String, hour: Int, minute: Int, all: Boolean): ToolResult {
+        // 1) os despertadores do próprio app: tudo em segundo plano
+        val mine = Alarms.all(context)
+        val m0 = minute.coerceIn(0, 59)
+        when (action) {
+            "list" -> {
+                if (mine.isEmpty()) return ToolResult("Nenhum despertador ou timer criado pelo app.")
+                return ToolResult(
+                    "Despertadores e timers: " + mine.joinToString("; ") {
+                        (if (it.timer) "timer até ${it.time}" else "${it.time} (${Alarms.dayWord(it.at)})") +
+                            (if (it.label.isNotBlank() && !it.timer) " ${it.label}" else "") +
+                            (if (it.enabled) " ativo" else " desativado")
+                    }
+                )
+            }
+            "stop_ringing" -> {
+                val n = Alarms.stopAll(context)
+                if (n > 0) return ToolResult("Despertador desligado.")
+            }
+            "snooze" -> {
+                val id = Alarms.ringing(context).firstOrNull()
+                if (id != null && Alarms.snooze(context, id)) return ToolResult("Soneca de 5 minutos.")
+            }
+            "cancel_timer" -> {
+                val timers = mine.filter { it.timer }
+                if (timers.isEmpty()) return ToolResult("Não há timer rodando.")
+                for (t in timers) Alarms.delete(context, t.id)
+                return ToolResult(if (timers.size == 1) "Timer cancelado." else "${timers.size} timers cancelados.")
+            }
+            "off", "on", "delete" -> {
+                val targets = mine.filter { !it.timer && (all || (it.hour == hour && it.minute == m0)) }
+                if (targets.isNotEmpty()) {
+                    for (t in targets) {
+                        if (action == "delete") Alarms.delete(context, t.id) else Alarms.setEnabled(context, t.id, action == "on")
+                    }
+                    val done = when (action) {
+                        "delete" -> "apagado"
+                        "on" -> "ativado"
+                        else -> "desativado"
+                    }
+                    return ToolResult(
+                        if (targets.size == 1) "Despertador das ${targets[0].time} $done."
+                        else "${targets.size} despertadores ${done}s."
+                    )
+                }
+                if (action == "delete") return ToolResult("Não achei esse despertador entre os criados pelo app.")
+            }
+        }
+        // 2) alarmes antigos, criados no app Relógio: só dá abrindo o Relógio rapidinho
         if (action == "stop_ringing" || action == "snooze") {
             val snooze = action == "snooze"
             try {

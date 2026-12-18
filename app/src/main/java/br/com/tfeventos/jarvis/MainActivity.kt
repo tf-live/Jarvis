@@ -2,6 +2,7 @@ package br.com.tfeventos.jarvis
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationManager
 import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -81,6 +82,12 @@ class MainActivity : ComponentActivity() {
             wakeChanged = {
                 Hub.refreshNames(prefs)
                 if (Hub.serviceOn.value) command(JarvisService.ACTION_REFRESH)
+            },
+            openExactAlarms = {
+                if (Build.VERSION.SDK_INT >= 31) openAppSettingsScreen(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+            },
+            openFullScreen = {
+                if (Build.VERSION.SDK_INT >= 34) openAppSettingsScreen(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
             },
             askContacts = {
                 permLauncher.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE))
@@ -204,6 +211,9 @@ class MainActivity : ComponentActivity() {
         }
         fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
         perms = PermState(
+            exactAlarms = Alarms.canExact(this),
+            fullScreen = Build.VERSION.SDK_INT < 34 ||
+                getSystemService(NotificationManager::class.java)?.canUseFullScreenIntent() == true,
             contacts = granted(Manifest.permission.READ_CONTACTS) && granted(Manifest.permission.CALL_PHONE),
             calendar = granted(Manifest.permission.READ_CALENDAR) && granted(Manifest.permission.WRITE_CALENDAR),
             access = JarvisAccess.isEnabled(this),
