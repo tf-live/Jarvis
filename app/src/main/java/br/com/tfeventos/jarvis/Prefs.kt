@@ -86,6 +86,27 @@ class Prefs(context: Context) {
             else -> 0.5f
         }
 
+    /** Volume da voz, de 10 a 100%. */
+    var voiceVolume: Int
+        get() = sp.getInt("voice_volume", 60)
+        set(value) {
+            sp.edit().putInt("voice_volume", value.coerceIn(10, 100)).apply()
+        }
+
+    /** Quanto silêncio esperar antes de responder: 0 = rápido, 1 = normal, 2 = paciente. */
+    var listenPatience: Int
+        get() = sp.getInt("listen_patience", 1)
+        set(value) {
+            sp.edit().putInt("listen_patience", value.coerceIn(0, 2)).apply()
+        }
+
+    val silenceMs: Int
+        get() = when (listenPatience) {
+            0 -> 700
+            2 -> 2000
+            else -> 1200
+        }
+
     /** Permite interromper a voz falando por cima. */
     var bargeIn: Boolean
         get() = sp.getBoolean("barge_in", true)

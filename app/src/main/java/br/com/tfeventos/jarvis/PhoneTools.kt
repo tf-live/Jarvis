@@ -155,6 +155,7 @@ class PhoneTools(private val context: Context) {
 
     /** Executa uma ferramenta pedida pela IA. Rode na thread principal. */
     suspend fun execute(name: String, args: JSONObject): ToolResult {
+        val clockBefore = if (name == "set_alarm" || name == "set_timer") JarvisAccess.instance?.foregroundPackage().orEmpty() else ""
         return try {
             when (name) {
                 "open_app" -> openApp(args.text("name"))
@@ -163,8 +164,8 @@ class PhoneTools(private val context: Context) {
                 "play_music" -> playMusic(args.text("query"), args.text("app"))
                 "set_volume" -> setVolume(args.text("action"), args.optInt("level", -1))
                 "flashlight" -> flashlight(args.optBoolean("on", true))
-                "set_timer" -> setTimer(args.optInt("seconds", 0), args.text("label"))
-                "set_alarm" -> setAlarm(args.optInt("hour", -1), args.optInt("minute", 0), args.text("label"))
+                "set_timer" -> setTimer(args.optInt("seconds", 0), args.text("label")).also { closeClock(clockBefore) }
+                "set_alarm" -> setAlarm(args.optInt("hour", -1), args.optInt("minute", 0), args.text("label")).also { closeClock(clockBefore) }
                 "open_in_browser", "web_search" -> webSearch(args.text("query"))
                 "device_status" -> deviceStatus()
                 else -> skills.execute(name, args)
@@ -396,13 +397,35 @@ class PhoneTools(private val context: Context) {
         return parts.joinToString(" e ")
     }
 
+    private fun isClock(pkg: String): Boolean = pkg.contains("clock", ignoreCase = true) || pkg.contains("alarm", ignoreCase = true)
+
+    /**
+     * Alguns relógios (como o da Samsung) abrem a tela deles mesmo pedindo para criar em segundo plano.
+     * Com a Acessibilidade ligada, fecha o relógio na hora e volta para onde ele estava.
+     */
+    private suspend fun closeClock(before: String) {
+        val access = JarvisAccess.instance ?: return
+        if (isClock(before)) return
+        repeat(8) {
+            delay(300)
+            val now = access.foregroundPackage()
+            if (isClock(now)) {
+                delay(250)
+                access.back()
+                delay(450)
+                if (isClock(access.foregroundPackage())) access.back()
+                return
+            }
+        }
+    }
+
     private fun setTimer(seconds: Int, label: String): ToolResult {
         if (seconds !in 1..86400) return ToolResult("Duração inválida para o timer.")
         val timer = Intent(AlarmClock.ACTION_SET_TIMER).apply {
             putExtra(AlarmClock.EXTRA_LENGTH, seconds)
             if (label.isNotBlank()) putExtra(AlarmClock.EXTRA_MESSAGE, label)
             putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_NO_HISTORY)
         }
         return try {
             context.startActivity(timer)
@@ -419,7 +442,7 @@ class PhoneTools(private val context: Context) {
             putExtra(AlarmClock.EXTRA_MINUTES, minute)
             if (label.isNotBlank()) putExtra(AlarmClock.EXTRA_MESSAGE, label)
             putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_NO_HISTORY)
         }
         val now = java.util.Calendar.getInstance()
         val passed = now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE) >= hour * 60 + minute

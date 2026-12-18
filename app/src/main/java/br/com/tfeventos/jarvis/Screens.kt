@@ -37,6 +37,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -680,6 +682,8 @@ private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onB
     var wakeModel by remember { mutableStateOf(prefs.wakeModel) }
     var sensitivity by remember { mutableIntStateOf(prefs.wakeSensitivity) }
     var barge by remember { mutableStateOf(prefs.bargeIn) }
+    var volume by remember { mutableIntStateOf(prefs.voiceVolume) }
+    var patience by remember { mutableIntStateOf(prefs.listenPatience) }
     var model by remember { mutableStateOf(prefs.liveModel) }
     var route by remember { mutableIntStateOf(prefs.audioRoute) }
     var overlayHud by remember { mutableStateOf(prefs.overlayHud) }
@@ -841,6 +845,28 @@ private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onB
         }
 
         HudPanel("Conversa") {
+            Hint("Volume da voz: $volume%")
+            Slider(
+                value = volume.toFloat(),
+                onValueChange = {
+                    volume = it.toInt()
+                    prefs.voiceVolume = volume
+                },
+                onValueChangeFinished = { actions.settingsChanged() },
+                valueRange = 10f..100f,
+                colors = SliderDefaults.colors(thumbColor = Cyan, activeTrackColor = Cyan, inactiveTrackColor = CyanDim)
+            )
+            Hint("Vale na hora, até no meio da conversa. Os botões de volume do aparelho também funcionam enquanto ${current.display} fala.")
+            Hint("Tempo para ouvir você")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Rápido", "Normal", "Paciente").forEachIndexed { index, label ->
+                    HudButton(label, color = if (patience == index) Cyan else TextDim) {
+                        patience = index
+                        prefs.listenPatience = index
+                    }
+                }
+            }
+            Hint("Quanto silêncio ${current.display} espera antes de responder (0,7 s, 1,2 s ou 2 s). Se responder por cima de você, use Paciente. Vale a partir da próxima conversa.")
             ToggleRow("Interromper falando por cima", barge) {
                 barge = it
                 prefs.bargeIn = it

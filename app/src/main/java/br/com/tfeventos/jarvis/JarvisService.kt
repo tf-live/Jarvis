@@ -130,7 +130,12 @@ class JarvisService : Service() {
             ACTION_REFRESH -> {
                 Hub.refreshNames(prefs)
                 createChannel()
-                if (engine == Engine.LIVE) applyRoute() else applyWake()
+                if (engine == Engine.LIVE) {
+                    applyRoute()
+                    player.setGain(prefs.voiceVolume / 100f)
+                } else {
+                    applyWake()
+                }
             }
             // a tela do app abriu/fechou no meio da conversa: esconde/mostra a barra flutuante
             ACTION_PILL -> if (engine == Engine.LIVE && !Hub.uiVisible) showPill() else pill.hide()
@@ -361,6 +366,7 @@ class JarvisService : Service() {
         Hub.phase.value = Phase.CONNECTING
         enterCallAudio()
         player.start(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+        player.setGain(prefs.voiceVolume / 100f)
         mic.start(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
         acquireWakeLock()
         openSession(prefs.validResumeHandle())
@@ -419,8 +425,10 @@ class JarvisService : Service() {
         }
         if (safeLevel == 0) {
             val detection = JSONObject()
-                .put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
-                .put("silenceDurationMs", 500)
+                // espera ele terminar de falar: pausas curtas no meio da frase não viram "fim da fala"
+                .put("endOfSpeechSensitivity", if (prefs.listenPatience == 0) "END_SENSITIVITY_HIGH" else "END_SENSITIVITY_LOW")
+                .put("silenceDurationMs", prefs.silenceMs)
+                .put("prefixPaddingMs", 300)
             // com o viva-voz, uma sensibilidade menor evita que o eco da própria voz interrompa o Jarvis
             if (prefs.bargeIn) detection.put("startOfSpeechSensitivity", "START_SENSITIVITY_LOW")
             setup.put("realtimeInputConfig", JSONObject().put("automaticActivityDetection", detection))
@@ -662,10 +670,10 @@ class JarvisService : Service() {
             // modo "ligação": usa o cancelamento de eco do celular, como numa chamada no viva-voz
             audio.mode = AudioManager.MODE_IN_COMMUNICATION
             applyRoute()
-            // garante um volume confortável para a voz do Jarvis
+            // não força mais o volume do aparelho: só tira do mudo (o volume da voz fica nos Ajustes)
             val max = audio.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)
             val cur = audio.getStreamVolume(AudioManager.STREAM_VOICE_CALL)
-            if (cur < max * 6 / 10) audio.setStreamVolume(AudioManager.STREAM_VOICE_CALL, max * 7 / 10, 0)
+            if (cur <= 0) audio.setStreamVolume(AudioManager.STREAM_VOICE_CALL, maxOf(1, max * 4 / 10), 0)
         } catch (e: Exception) {
             // segue com o áudio padrão
         }

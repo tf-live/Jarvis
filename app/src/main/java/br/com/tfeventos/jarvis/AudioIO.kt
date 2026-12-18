@@ -156,6 +156,19 @@ class Player(private val onLevel: (Float) -> Unit, private val onIdle: () -> Uni
     var isPlaying = false
         private set
 
+    /** Volume da voz (0,1 a 1,0), além do volume do aparelho. */
+    @Volatile
+    private var gain = 1f
+
+    fun setGain(value: Float) {
+        gain = value.coerceIn(0.05f, 1f)
+        try {
+            track?.setVolume(gain)
+        } catch (e: Exception) {
+            // ignora
+        }
+    }
+
     @Synchronized
     fun start(usage: Int) {
         stop()
@@ -176,6 +189,11 @@ class Player(private val onLevel: (Float) -> Unit, private val onIdle: () -> Uni
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         t.play()
+        try {
+            t.setVolume(gain)
+        } catch (e: Exception) {
+            // segue com o volume cheio
+        }
         track = t
         framesWritten = 0L
         queue.clear()
