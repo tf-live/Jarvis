@@ -68,8 +68,15 @@ class MainActivity : ComponentActivity() {
             },
             identityChanged = {
                 prefs.forgetConversation()
+                Hub.clearConversation()
                 Hub.refreshNames(prefs)
+                if (prefs.syncLauncher) LauncherIcon.apply(this, Identity.of(prefs.identity))
+                // a conversa em andamento era com a identidade antiga: encerra
+                if (Hub.isLive) command(JarvisService.ACTION_END)
                 if (Hub.serviceOn.value) command(JarvisService.ACTION_REFRESH)
+            },
+            launcherChanged = {
+                LauncherIcon.apply(this, if (prefs.syncLauncher) Identity.of(prefs.identity) else Identity.JARVIS)
             },
             wakeChanged = {
                 Hub.refreshNames(prefs)
@@ -180,7 +187,7 @@ class MainActivity : ComponentActivity() {
         try {
             if (Hub.serviceOn.value) startService(intent) else ContextCompat.startForegroundService(this, intent)
         } catch (e: Exception) {
-            Hub.error.value = "Não consegui iniciar o Jarvis: ${e.javaClass.simpleName}: ${e.message}"
+            Hub.error.value = "Não consegui iniciar ${Identity.of(prefs.identity).article} ${Identity.of(prefs.identity).display}: ${e.javaClass.simpleName}: ${e.message}"
         }
     }
 
@@ -246,7 +253,7 @@ class MainActivity : ComponentActivity() {
         try {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         } catch (e: Exception) {
-            Hub.error.value = "Não consegui abrir a Acessibilidade. Abra Configurações > Acessibilidade > Apps instalados > TF Jarvis."
+            Hub.error.value = "Não consegui abrir a Acessibilidade. Abra Configurações > Acessibilidade > Apps instalados > TF Assistente · acesso aos apps."
         }
     }
 

@@ -179,7 +179,7 @@ class PhoneTools(private val context: Context) {
     /** Com o Jarvis em segundo plano, o Android só deixa abrir telas se ele puder "aparecer sobre outros apps". */
     private fun backgroundNote(): String =
         if (Hub.uiVisible || Settings.canDrawOverlays(context)) ""
-        else " Atenção: o Jarvis está em segundo plano sem a permissão 'Aparecer sobre outros apps', então o Android pode ter bloqueado. Peça para ativar em Ajustes do Jarvis, na parte de Permissões."
+        else " Atenção: o app está em segundo plano sem a permissão 'Aparecer sobre outros apps', então o Android pode ter bloqueado. Peça para ativar nos Ajustes do app, em Permissões."
 
     // ---------- Abrir apps ----------
 

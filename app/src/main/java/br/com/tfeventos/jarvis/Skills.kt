@@ -256,8 +256,8 @@ class Skills(private val context: Context) {
         else " Atenção: sem a permissão 'Aparecer sobre outros apps' o Android pode ter bloqueado a abertura em segundo plano."
 
     private fun noAccess(): String =
-        "A Acessibilidade do TF Jarvis está desligada; sem ela não consigo ler nem tocar na tela. " +
-            "Peça para ativar em Ajustes do TF Jarvis > Permissões > Acesso total aos apps."
+        "A Acessibilidade do app (acesso aos apps) está desligada; sem ela não consigo ler nem tocar na tela. " +
+            "Peça para ativar em Ajustes do app > Permissões > Acesso total aos apps."
 
     private suspend fun withAccess(block: (JarvisAccess) -> String): ToolResult {
         val access = JarvisAccess.instance ?: return ToolResult(noAccess())
@@ -356,8 +356,8 @@ class Skills(private val context: Context) {
         val access = JarvisAccess.instance
             ?: return ToolResult(
                 "Rota para \"$destination\" aberta no $appName, saindo da localização atual. Agora são $clock. " +
-                    "Não consigo ler tempo, distância e chegada porque a Acessibilidade do TF Jarvis está desligada " +
-                    "(Ajustes do TF Jarvis > Permissões > Acesso total aos apps)." + backgroundNote()
+                    "Não consigo ler tempo, distância e chegada porque a Acessibilidade do app (acesso aos apps) está desligada " +
+                    "(Ajustes do app > Permissões > Acesso total aos apps)." + backgroundNote()
             )
         // espera o app calcular a rota e lê a tela
         delay(2500)
@@ -465,7 +465,7 @@ class Skills(private val context: Context) {
 
     private fun whoProblem(who: Who, query: String): ToolResult = when (who) {
         is Who.Many -> ToolResult("Encontrei mais de um contato: ${who.names.joinToString(", ")}. Pergunte qual deles.")
-        Who.NoPermission -> ToolResult("Não tenho permissão para ler os contatos. Peça para ativar em Ajustes do TF Jarvis > Permissões > Contatos e ligações.")
+        Who.NoPermission -> ToolResult("Não tenho permissão para ler os contatos. Peça para ativar em Ajustes do app > Permissões > Contatos e ligações.")
         else -> ToolResult("Não achei \"$query\" nos contatos.")
     }
 
@@ -504,7 +504,7 @@ class Skills(private val context: Context) {
         val access = JarvisAccess.instance
             ?: return ToolResult(
                 "Abri a conversa com ${who.name} no WhatsApp com a mensagem pronta; falta tocar em enviar. " +
-                    "Com a Acessibilidade do TF Jarvis ligada, eu envio sozinho." + backgroundNote()
+                    "Com a Acessibilidade do app (acesso aos apps) ligada, eu envio sozinho." + backgroundNote()
             )
         val sent = clickWhenReady(access, pkg, listOf("$pkg:id/send"), listOf("Enviar", "Send"))
         return if (sent) ToolResult("Mensagem enviada no WhatsApp para ${who.name}: \"$message\".")
@@ -540,7 +540,7 @@ class Skills(private val context: Context) {
 
     private fun agenda(days: Int, fromTomorrow: Boolean): ToolResult {
         if (!has(Manifest.permission.READ_CALENDAR)) {
-            return ToolResult("Não tenho permissão para ler a agenda. Peça para ativar em Ajustes do TF Jarvis > Permissões > Agenda.")
+            return ToolResult("Não tenho permissão para ler a agenda. Peça para ativar em Ajustes do app > Permissões > Agenda.")
         }
         val cal = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0)
@@ -748,7 +748,7 @@ object Vmix {
         return if (h.contains(":")) "http://$h" else "http://$h:8088"
     }
 
-    private const val NO_HOST = "O endereço do vMix não está configurado. Coloque o IP do computador em Ajustes do TF Jarvis > vMix."
+    private const val NO_HOST = "O endereço do vMix não está configurado. Coloque o IP do computador em Ajustes do app > vMix."
 
     suspend fun status(host: String): String = withContext(Dispatchers.IO) {
         val b = base(host) ?: return@withContext NO_HOST

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ícone do TF Jarvis: reator arc + "TF JARVIS" (texto convertido em curvas da fonte Orbitron, licença OFL) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M18,54 a36,36 0 1,0 72,0 a36,36 0 1,0 -72,0">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="54" android:centerY="54" android:gradientRadius="36"
+                android:startColor="#4700E5FF" android:endColor="#0000E5FF" />
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF00E5FF"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M23.4,54 a30.6,30.6 0 1,0 61.2,0 a30.6,30.6 0 1,0 -61.2,0" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#8C00E5FF"
+        android:strokeWidth="0.9"
+        android:strokeLineCap="round"
+        android:pathData="M85.9,54 L87,54 M84.81,62.26 L85.88,62.54 M81.63,69.95 L82.58,70.5 M76.56,76.56 L77.33,77.33 M69.95,81.63 L70.5,82.58 M62.26,84.81 L62.54,85.88 M54,85.9 L54,87 M45.74,84.81 L45.46,85.88 M38.05,81.63 L37.5,82.58 M31.44,76.56 L30.67,77.33 M26.37,69.95 L25.42,70.5 M23.19,62.26 L22.12,62.54 M22.1,54 L21,54 M23.19,45.74 L22.12,45.46 M26.37,38.05 L25.42,37.5 M31.44,31.44 L30.67,30.67 M38.05,26.37 L37.5,25.42 M45.74,23.19 L45.46,22.12 M54,22.1 L54,21 M62.26,23.19 L62.54,22.12 M69.95,26.37 L70.5,25.42 M76.56,31.44 L77.33,30.67 M81.63,38.05 L82.58,37.5 M84.81,45.74 L85.88,45.46" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#9900E5FF"
+        android:strokeWidth="1.3"
+        android:strokeLineCap="butt"
+        android:pathData="M56.15,26.68 A27.4,27.4 0 0,1 65.8,29.27 M69.52,31.42 A27.4,27.4 0 0,1 76.58,38.48 M78.73,42.2 A27.4,27.4 0 0,1 81.32,51.85 M81.32,56.15 A27.4,27.4 0 0,1 78.73,65.8 M76.58,69.52 A27.4,27.4 0 0,1 69.52,76.58 M65.8,78.73 A27.4,27.4 0 0,1 56.15,81.32 M51.85,81.32 A27.4,27.4 0 0,1 42.2,78.73 M38.48,76.58 A27.4,27.4 0 0,1 31.42,69.52 M29.27,65.8 A27.4,27.4 0 0,1 26.68,56.15 M26.68,51.85 A27.4,27.4 0 0,1 29.27,42.2 M31.42,38.48 A27.4,27.4 0 0,1 38.48,31.42 M42.2,29.27 A27.4,27.4 0 0,1 51.85,26.68" />
+    <path
+        android:fillColor="#FFFFB627"
+        android:pathData="M43.9 55.2V43.06H37.83V39.7H53.33V43.06H47.26V55.2ZM55.85 55.2V39.7H70.17V43.06H59.23V45.77H68.04V49.13H59.23V55.2Z" />
+    <path
+        android:fillColor="#FFD6FBFF"
+        android:pathData="M33.22 67.6V61.2H39.11V62.38H34.4V63.81H38.19V64.99H34.4V67.6ZM45.62 67.6 43.69 65.3H45.23L46.9 67.27V67.6ZM40.52 67.6V61.21H45.67Q46.01 61.21 46.29 61.38Q46.58 61.55 46.75 61.83Q46.92 62.11 46.92 62.45V64.17Q46.92 64.51 46.75 64.79Q46.58 65.07 46.29 65.24Q46.01 65.41 45.67 65.41L41.69 65.41V67.6ZM41.8 64.23H45.62Q45.67 64.23 45.7 64.2Q45.73 64.16 45.73 64.12V62.49Q45.73 62.45 45.7 62.41Q45.67 62.38 45.62 62.38H41.8Q41.75 62.38 41.72 62.41Q41.69 62.45 41.69 62.49V64.12Q41.69 64.16 41.72 64.2Q41.75 64.23 41.8 64.23ZM48.61 67.6V61.2H49.78V67.6ZM51.55 67.6V61.2H56.7Q57.04 61.2 57.32 61.37Q57.61 61.53 57.78 61.82Q57.95 62.1 57.95 62.44V66.36Q57.95 66.7 57.78 66.98Q57.61 67.27 57.32 67.43Q57.04 67.6 56.7 67.6ZM52.82 66.42H56.65Q56.7 66.42 56.73 66.39Q56.76 66.36 56.76 66.31V62.49Q56.76 62.44 56.73 62.41Q56.7 62.38 56.65 62.38H52.82Q52.78 62.38 52.75 62.41Q52.71 62.44 52.71 62.49V66.31Q52.71 66.36 52.75 66.39Q52.78 66.42 52.82 66.42ZM59.85 67.6V62.44Q59.85 62.1 60.02 61.82Q60.18 61.53 60.47 61.37Q60.75 61.2 61.09 61.2H65.01Q65.34 61.2 65.63 61.37Q65.91 61.53 66.08 61.82Q66.25 62.1 66.25 62.44V67.6H65.06V65.45H61.02V67.6H59.85ZM61.02 64.27H65.06V62.49Q65.06 62.44 65.03 62.41Q65 62.38 64.96 62.38H61.13Q61.09 62.38 61.05 62.41Q61.02 62.44 61.02 62.49V64.27ZM70.64 67.6V65.2L67.69 61.2H69.08L71.23 63.91L73.37 61.2H74.78L71.82 65.21V67.6Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E600E5FF"
+        android:strokeWidth="0.8"
+        android:strokeLineCap="round"
+        android:pathData="M35,58.2 L49,58.2 M59,58.2 L73,58.2" />
+    <path
+        android:fillColor="#FF00E5FF"
+        android:pathData="M52.9,58.2 a1.1,1.1 0 1,0 2.2,0 a1.1,1.1 0 1,0 -2.2,0" />
+</vector>

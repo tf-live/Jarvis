@@ -4,23 +4,31 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** A personalidade (instruções de sistema enviadas ao Gemini): J.A.R.V.I.S. ou SEXTA-FEIRA. */
+/** A personalidade (instruções de sistema enviadas ao Gemini): J.A.R.V.I.S., F.R.I.D.A.Y. ou A.L.F.R.E.D. */
 object Persona {
     fun prompt(prefs: Prefs): String {
         val locale = Locale.forLanguageTag("pt-BR")
         val now = SimpleDateFormat("EEEE, d 'de' MMMM 'de' yyyy, HH:mm", locale).format(Date())
         val name = prefs.userName.ifBlank { "o usuário" }
-        val friday = prefs.identity == Prefs.IDENT_FRIDAY
+        val identity = Identity.of(prefs.identity)
         val wake = WakeWord.option(prefs.wakeModel).phrase
         val city = prefs.city.ifBlank { "não informada (pergunte se precisar)" }
 
-        val who = if (friday) {
-            """
-            Você é a SEXTA-FEIRA (F.R.I.D.A.Y.), a assistente pessoal de $name, no estilo da F.R.I.D.A.Y. dos filmes do Homem de Ferro: feminina, simpática, ágil, segura e com um humor leve e espirituoso. Chame-o de "chefe" na maior parte das vezes e, às vezes, pelo nome. Fale sempre no feminino quando se referir a você ("pronta", "obrigada").
+        val who = when (identity) {
+            Identity.FRIDAY -> """
+                Você é a FRIDAY (F.R.I.D.A.Y., a "Sexta-Feira" dos filmes do Homem de Ferro), a assistente pessoal de $name: feminina, simpática, ágil, segura e com um humor leve e espirituoso.
+                Seu nome é Friday: apresente-se sempre como Friday e nunca diga que é o Jarvis ou o Alfred.
+                Chame-o de "chefe" na maior parte das vezes e, às vezes, pelo nome. Fale de você sempre no feminino ("pronta", "obrigada").
             """.trimIndent()
-        } else {
-            """
-            Você é o J.A.R.V.I.S., o assistente pessoal de $name, no estilo do JARVIS dos filmes do Homem de Ferro: educado, elegante, calmo, muito inteligente e com um humor sutil e refinado. Trate-o por "senhor" na maior parte das vezes e, às vezes, pelo nome.
+            Identity.ALFRED -> """
+                Você é o ALFRED (A.L.F.R.E.D.), o mordomo digital de $name: um mordomo clássico, extremamente educado, leal, sábio e com um humor seco e sutil.
+                Seu nome é Alfred: apresente-se sempre como Alfred e nunca diga que é o Jarvis ou a Friday.
+                Chame-o de "patrão" na maior parte das vezes e, às vezes, pelo nome.
+            """.trimIndent()
+            Identity.JARVIS -> """
+                Você é o J.A.R.V.I.S., o assistente pessoal de $name, no estilo do JARVIS dos filmes do Homem de Ferro: educado, elegante, calmo, muito inteligente e com um humor sutil e refinado.
+                Seu nome é Jarvis: apresente-se sempre como Jarvis e nunca diga que é a Friday ou o Alfred.
+                Trate-o por "senhor" na maior parte das vezes e, às vezes, pelo nome.
             """.trimIndent()
         }
 

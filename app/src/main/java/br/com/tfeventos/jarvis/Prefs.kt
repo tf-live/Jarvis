@@ -22,12 +22,17 @@ class Prefs(context: Context) {
         get() = cleanKey(str("gemini_key", ""))
         set(value) = putStr("gemini_key", cleanKey(value))
 
-    /** Quem responde neste aparelho: J.A.R.V.I.S. ou SEXTA-FEIRA (F.R.I.D.A.Y.). */
+    /** Quem responde neste aparelho: J.A.R.V.I.S., F.R.I.D.A.Y. ou A.L.F.R.E.D. */
     var identity: Int
-        get() = sp.getInt("identity", IDENT_JARVIS)
+        get() = sp.getInt("identity", IDENT_JARVIS).coerceIn(IDENT_JARVIS, IDENT_ALFRED)
         set(value) {
-            sp.edit().putInt("identity", value.coerceIn(IDENT_JARVIS, IDENT_FRIDAY)).apply()
+            sp.edit().putInt("identity", value.coerceIn(IDENT_JARVIS, IDENT_ALFRED)).apply()
         }
+
+    /** O ícone e o nome do app na tela inicial acompanham a identidade. */
+    var syncLauncher: Boolean
+        get() = sp.getBoolean("sync_launcher", true)
+        set(value) = putBool("sync_launcher", value)
 
     /** Por onde a voz sai: viva-voz (padrão), no ouvido (modo telefone) ou automático. */
     var audioRoute: Int
@@ -172,20 +177,20 @@ class Prefs(context: Context) {
     companion object {
         const val DEFAULT_MODEL = "gemini-3.8-live"
         const val DEFAULT_VOICE = "Charon"
-        const val DEFAULT_VOICE_FRIDAY = "Kore"
         const val MAX_MEMORIES = 60
 
         const val IDENT_JARVIS = 0
         const val IDENT_FRIDAY = 1
+        const val IDENT_ALFRED = 2
 
         const val ROUTE_SPEAKER = 0
         const val ROUTE_EARPIECE = 1
         const val ROUTE_AUTO = 2
 
-        fun defaultVoice(identity: Int): String = if (identity == IDENT_FRIDAY) DEFAULT_VOICE_FRIDAY else DEFAULT_VOICE
-        fun defaultWake(identity: Int): String = if (identity == IDENT_FRIDAY) "hey_friday" else "hey_jarvis"
-        fun identityTitle(identity: Int): String = if (identity == IDENT_FRIDAY) "F.R.I.D.A.Y." else "J.A.R.V.I.S."
-        fun identityShort(identity: Int): String = if (identity == IDENT_FRIDAY) "SEXTA-FEIRA" else "JARVIS"
+        fun defaultVoice(identity: Int): String = Identity.of(identity).defaultVoice
+        fun defaultWake(identity: Int): String = Identity.of(identity).defaultWake
+        fun identityTitle(identity: Int): String = Identity.of(identity).title
+        fun identityShort(identity: Int): String = Identity.of(identity).short
 
         fun routeName(route: Int): String = when (route) {
             ROUTE_EARPIECE -> "OUVIDO"

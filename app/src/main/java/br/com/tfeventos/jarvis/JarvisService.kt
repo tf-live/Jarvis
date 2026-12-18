@@ -129,6 +129,7 @@ class JarvisService : Service() {
             // mudou um ajuste: no meio da conversa, troca a saída da voz na hora
             ACTION_REFRESH -> {
                 Hub.refreshNames(prefs)
+                createChannel()
                 if (engine == Engine.LIVE) applyRoute() else applyWake()
             }
             // a tela do app abriu/fechou no meio da conversa: esconde/mostra a barra flutuante
@@ -152,7 +153,7 @@ class JarvisService : Service() {
             foreground = true
             true
         } catch (e: Exception) {
-            Hub.error.value = "O Android não deixou o Jarvis usar o microfone (${e.javaClass.simpleName}). Abra o app e tente de novo."
+            Hub.error.value = "O Android não deixou ${Hub.names.value.display} usar o microfone (${e.javaClass.simpleName}). Abra o app e tente de novo."
             stopSelf()
             false
         }
@@ -160,8 +161,9 @@ class JarvisService : Service() {
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(CHANNEL, "TF Jarvis", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "TF Jarvis ouvindo e conversando"
+            val label = Identity.of(prefs.identity).appLabel
+            val channel = NotificationChannel(CHANNEL, label, NotificationManager.IMPORTANCE_LOW).apply {
+                description = "$label ouvindo e conversando"
                 setShowBadge(false)
             }
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
@@ -188,7 +190,7 @@ class JarvisService : Service() {
         }
         val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_jarvis)
-            .setContentTitle("TF Jarvis · " + Prefs.identityTitle(prefs.identity))
+            .setContentTitle(Identity.of(prefs.identity).appLabel + " · " + Identity.of(prefs.identity).title)
             .setContentText(text)
             .setOngoing(true)
             .setSilent(true)
@@ -234,7 +236,7 @@ class JarvisService : Service() {
 
     private fun startWake() {
         if (!hasMic()) {
-            Hub.error.value = "O Jarvis precisa da permissão do microfone."
+            Hub.error.value = "${Identity.of(prefs.identity).subject} precisa da permissão do microfone."
             return
         }
         val option = WakeWord.option(prefs.wakeModel)
@@ -328,7 +330,7 @@ class JarvisService : Service() {
             return
         }
         if (!hasMic()) {
-            Hub.error.value = "O Jarvis precisa da permissão do microfone."
+            Hub.error.value = "${Identity.of(prefs.identity).subject} precisa da permissão do microfone."
             return
         }
         if (prefs.geminiKey.isBlank()) {

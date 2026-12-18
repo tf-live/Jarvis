@@ -58,11 +58,7 @@
             android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|layoutDirection"
             android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <!-- Permite escolher o Jarvis como "assistente digital padrão" do celular -->
+            <!-- Permite escolher o app como "assistente digital padrão" do aparelho -->
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -74,7 +70,48 @@
             </intent-filter>
         </activity>
 
-        <!-- O "motor" do Jarvis: escuta "Hey Jarvis" e conversa em tempo real -->
+        <!-- Ícone e nome na tela inicial: muda com a identidade (TF Jarvis / TF Friday / TF Alfred) -->
+        <activity-alias
+            android:name=".LauncherJarvis"
+            android:targetActivity=".MainActivity"
+            android:enabled="true"
+            android:exported="true"
+            android:label="TF Jarvis"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherFriday"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:label="TF Friday"
+            android:icon="@mipmap/ic_launcher_friday"
+            android:roundIcon="@mipmap/ic_launcher_friday">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherAlfred"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:label="TF Alfred"
+            android:icon="@mipmap/ic_launcher_alfred"
+            android:roundIcon="@mipmap/ic_launcher_alfred">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- O "motor": escuta a palavra de ativação e conversa em tempo real -->
         <service
             android:name=".JarvisService"
             android:exported="false"

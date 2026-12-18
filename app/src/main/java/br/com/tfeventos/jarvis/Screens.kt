@@ -92,6 +92,7 @@ class Actions(
     val testVoice: () -> Unit,
     val voiceChanged: () -> Unit,
     val identityChanged: () -> Unit,
+    val launcherChanged: () -> Unit,
     val wakeChanged: () -> Unit,
     val askContacts: () -> Unit,
     val askCalendar: () -> Unit,
@@ -113,11 +114,11 @@ private val VOICES = listOf(
     "Charon" to "♂ Masculina · grave e calma (estilo Jarvis)",
     "Orus" to "♂ Masculina · firme e confiante",
     "Iapetus" to "♂ Masculina · clara e serena",
-    "Sadaltager" to "♂ Masculina · culta e ponderada",
+    "Sadaltager" to "♂ Masculina · culta e ponderada (estilo Alfred)",
     "Algieba" to "♂ Masculina · suave",
     "Fenrir" to "♂ Masculina · enérgica",
     "Puck" to "♂ Masculina · animada",
-    "Kore" to "♀ Feminina · firme (estilo Sexta-Feira)",
+    "Kore" to "♀ Feminina · firme (estilo Friday)",
     "Aoede" to "♀ Feminina · leve",
     "Zephyr" to "♀ Feminina · brilhante",
     "Leda" to "♀ Feminina · jovem",
@@ -129,7 +130,7 @@ private val VOICES = listOf(
 @Composable
 private fun names(): Names = Hub.names.collectAsState().value
 
-/** Por onde o Jarvis fala. */
+/** Por onde a voz sai. */
 private val ROUTES = listOf(
     Triple(Prefs.ROUTE_SPEAKER, "Viva-voz do celular", "Sempre pelo alto-falante, como uma ligação no viva-voz (mesmo com fone conectado)."),
     Triple(Prefs.ROUTE_EARPIECE, "No ouvido (modo telefone)", "Pelo alto-falante de ligação, como uma chamada normal. A tela apaga ao encostar no rosto."),
@@ -356,7 +357,7 @@ private fun TopBar(phase: Phase, onSettings: () -> Unit) {
                 maxLines = 1
             )
             Text(
-                "JUST A RATHER VERY INTELLIGENT SYSTEM",
+                names().subtitle,
                 color = TextDim,
                 fontFamily = Rajdhani,
                 fontWeight = FontWeight.SemiBold,
@@ -671,6 +672,7 @@ private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onB
     var key by remember { mutableStateOf(prefs.geminiKey) }
     var showKey by remember { mutableStateOf(false) }
     var identity by remember { mutableIntStateOf(prefs.identity) }
+    var syncLauncher by remember { mutableStateOf(prefs.syncLauncher) }
     var voice by remember { mutableStateOf(prefs.voice) }
     var name by remember { mutableStateOf(prefs.userName) }
     var city by remember { mutableStateOf(prefs.city) }
@@ -736,13 +738,22 @@ private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onB
         }
 
         HudPanel("Identidade deste aparelho") {
-            Hint("Cada aparelho tem a sua. Ex.: J.A.R.V.I.S. no celular e SEXTA-FEIRA no tablet.")
-            VoiceRow("J.A.R.V.I.S.", "Masculino · chamado por “Hey Jarvis” · voz Charon", identity == Prefs.IDENT_JARVIS) {
+            Hint("Cada aparelho tem a sua. Ex.: J.A.R.V.I.S. no celular e F.R.I.D.A.Y. no tablet. Tudo muda junto: nome, voz, palavra de ativação e jeito de falar.")
+            VoiceRow("J.A.R.V.I.S.", "Masculino · chamado por “Hey Jarvis” · voz Charon · te chama de “senhor”", identity == Prefs.IDENT_JARVIS) {
                 chooseIdentity(Prefs.IDENT_JARVIS)
             }
-            VoiceRow("SEXTA-FEIRA · F.R.I.D.A.Y.", "Feminina · chamada por “Hey Friday” · voz Kore", identity == Prefs.IDENT_FRIDAY) {
+            VoiceRow("F.R.I.D.A.Y. · Friday", "Feminina · chamada por “Hey Friday” · voz Kore · te chama de “chefe”", identity == Prefs.IDENT_FRIDAY) {
                 chooseIdentity(Prefs.IDENT_FRIDAY)
             }
+            VoiceRow("A.L.F.R.E.D. · Alfred", "Mordomo · chamado por “Alfred” · voz Sadaltager · te chama de “patrão”", identity == Prefs.IDENT_ALFRED) {
+                chooseIdentity(Prefs.IDENT_ALFRED)
+            }
+            ToggleRow("Ícone e nome do app mudam junto", syncLauncher) {
+                syncLauncher = it
+                prefs.syncLauncher = it
+                actions.launcherChanged()
+            }
+            Hint("Na tela inicial o app vira TF Jarvis, TF Friday ou TF Alfred. Ao trocar, a Samsung pode tirar o ícone da tela inicial: é só colocar de novo pela gaveta de apps.")
         }
 
         HudPanel("Voz") {
@@ -810,7 +821,7 @@ private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onB
                     }
                 }
             }
-            Hint("Fica um ícone fixo na notificação e gasta um pouco mais de bateria. Depois de reiniciar o aparelho, abra o TF Jarvis uma vez.")
+            Hint("Fica um ícone fixo na notificação e gasta um pouco mais de bateria. Depois de reiniciar o aparelho, abra o ${current.appLabel} uma vez.")
         }
 
         HudPanel("Sinal visual ao ouvir") {
@@ -891,7 +902,7 @@ private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onB
             PermRow("Agenda", perms.calendar, "Permitir", actions.askCalendar)
             PermRow("Acesso total aos apps (Acessibilidade)", perms.access, "Ativar", actions.openAccessibility)
             if (!perms.access) {
-                Hint("Na Acessibilidade, entre em “Apps instalados” > TF Jarvis e ative. Se o Android disser que é uma “configuração restrita”, toque no botão abaixo, depois nos três pontinhos (⋮) > “Permitir configurações restritas”, e tente de novo.")
+                Hint("Na Acessibilidade, entre em “Apps instalados” > “TF Assistente · acesso aos apps” e ative. Se o Android disser que é uma “configuração restrita”, toque no botão abaixo, depois nos três pontinhos (⋮) > “Permitir configurações restritas”, e tente de novo.")
                 HudButton("Abrir informações do app", color = Gold) { actions.openAppInfo() }
             }
             PermRow("Assistente padrão (botão lateral)", perms.assistant, "Abrir", actions.openAssistant)
@@ -910,7 +921,7 @@ private fun SettingsScreen(prefs: Prefs, perms: PermState, actions: Actions, onB
         }
 
         Text(
-            "TF JARVIS · ${current.title} · versão ${BuildConfig.VERSION_NAME} · TF Eventos",
+            "${current.appLabel.uppercase()} · ${current.title} · versão ${BuildConfig.VERSION_NAME} · TF Eventos",
             color = TextDim,
             fontFamily = Orbitron,
             fontSize = 9.sp,

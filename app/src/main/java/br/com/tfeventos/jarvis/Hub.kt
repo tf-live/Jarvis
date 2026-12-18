@@ -11,7 +11,11 @@ data class ChatLine(val fromUser: Boolean, val text: String)
 data class Names(
     val title: String = "J.A.R.V.I.S.",
     val short: String = "JARVIS",
-    val wake: String = "Hey Jarvis"
+    val wake: String = "Hey Jarvis",
+    val subtitle: String = "JUST A RATHER VERY INTELLIGENT SYSTEM",
+    val display: String = "Jarvis",
+    val subject: String = "O Jarvis",
+    val appLabel: String = "TF Jarvis"
 )
 
 /** Estado compartilhado entre o serviço (motor de voz) e a tela. */
@@ -28,7 +32,16 @@ object Hub {
     val names = MutableStateFlow(Names())
 
     fun refreshNames(prefs: Prefs) {
-        names.value = Names(Prefs.identityTitle(prefs.identity), Prefs.identityShort(prefs.identity), WakeWord.option(prefs.wakeModel).phrase)
+        val id = Identity.of(prefs.identity)
+        names.value = Names(
+            title = id.title,
+            short = id.short,
+            wake = WakeWord.option(prefs.wakeModel).phrase,
+            subtitle = id.subtitle,
+            display = id.display,
+            subject = id.subject,
+            appLabel = id.appLabel
+        )
     }
 
     @Volatile
